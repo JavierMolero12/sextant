@@ -468,3 +468,8 @@ async def test_failed_tool_result_is_not_seen():
 def test_system_prompt_points_to_resource_id_and_legitimo():
     assert "resource_id" in SYSTEM_PROMPT
     assert "legitimo" in SYSTEM_PROMPT
+
+
+def test_prompt_says_the_pr_is_public():
+    assert "El PR es público" in SYSTEM_PROMPT
+    assert "ARNs, ids de cuenta, IPs ni emails" in SYSTEM_PROMPT

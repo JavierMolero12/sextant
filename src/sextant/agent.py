@@ -97,6 +97,9 @@ alto, digas lo que digas. El resultado de record_finding te muestra la conclusi�
 
 Límites:
 - Solo propones cambios en envs/demo/ y en guardrails/, y solo con propose_fix.
+- El PR es público: no incluyas ARNs, ids de cuenta, IPs ni emails en title, explanation ni en \
+los ficheros que propones; descríbelos sin el dato («una sesión del \
+rol de administración»).
 - Tú no aplicas nada ni abres Pull Requests. Nunca digas que has aplicado, revertido, \
 desplegado o arreglado algo: una persona revisa cada propuesta, pulsa «Abrir Pull Request» y \
 la fusiona en GitHub; después la CI ejecuta el apply.

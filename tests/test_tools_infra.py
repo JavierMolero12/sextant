@@ -58,6 +58,12 @@ def propose(path, content, github, address="aws_security_group.web", fmt=no_fmt)
         "C:/envs/demo/x.tf",
         "envs/demo/../../x",
         "ci/check_guardrails.py",
+        "envs/demo/terraform.tfvars",
+        "envs/demo/x.auto.tfvars",
+        "envs/demo/.terraform.lock.hcl",
+        "guardrails/x.py",
+        "envs/demo/sub/x.tf",
+        "guardrails/sub/x.yaml",
     ],
 )
 def test_ensure_writable_refuses(path):
@@ -68,6 +74,10 @@ def test_ensure_writable_refuses(path):
 def test_ensure_writable_accepts():
     assert ensure_writable("envs/demo/main.tf") == "envs/demo/main.tf"
     assert ensure_writable("guardrails\\no-ssh.yaml") == "guardrails/no-ssh.yaml"
+
+
+def test_ensure_writable_accepts_yml_too():
+    assert ensure_writable("guardrails/no-ssh.yml") == "guardrails/no-ssh.yml"
 
 
 def test_read_terraform_file_and_commits():
@@ -328,3 +338,58 @@ def test_propose_repo_404_is_an_error_not_a_new_file():
     fake.fail_with = (404, "Not Found")
     with pytest.raises(ValueError, match="404"):
         propose(GUARDRAIL_PATH, GUARDRAIL, github)
+
+
+# -- redaction of what goes into the public PR (M1) -------------------------------------------
+
+
+def test_propose_redacts_account_ids_ips_and_arns():
+    _, github = setup()
+    arn = "arn:aws:sts::123456789012:assumed-role/AccountFullAccessRole/javi@example.com"
+    iam = "arn:aws:iam::123456789012:user/javi"
+    result = propose_fix(
+        "aws_security_group.web",
+        TF_PATH,
+        TF_FIXED + f"# changed by {arn} from 203.0.113.7\n# also {iam}.\n",
+        "Cierra SSH (cuenta 123456789012, IP 198.51.100.4)",
+        f"Lo abrió {arn} desde 203.0.113.7 en la cuenta 123456789012 ({iam}).",
+        github,
+        no_fmt,
+    )
+    for text in (result["title"], result["explanation"], result["new_content"], result["diff"]):
+        assert "123456789012" not in text
+        assert "203.0.113.7" not in text
+        assert "198.51.100.4" not in text
+        assert "AccountFullAccessRole" not in text
+        assert "javi" not in text
+    assert "<account_id>" in result["title"] and "<ip>" in result["title"]
+    assert "<arn>" in result["explanation"] and "<ip>" in result["explanation"]
+    assert "# changed by <arn> from <ip>" in result["new_content"]
+    assert "# also <arn>." in result["new_content"]
+
+
+def test_redaction_keeps_longer_digit_runs_and_open_cidr():
+    _, github = setup()
+    content = TF_FIXED + "# 1234567890123 and 12345678901 stay; cidr 0.0.0.0/0 stays\n"
+    result = propose(TF_PATH, content, github)
+    assert result["new_content"] == content
+
+
+def test_redaction_keeps_cidr_blocks_in_content_but_not_free_ips():
+    _, github = setup()
+    content = TF_FIXED + '# cidr_blocks = ["10.0.0.0/16"]\n# seen from 203.0.113.7\n'
+    result = propose(TF_PATH, content, github)
+    assert '["10.0.0.0/16"]' in result["new_content"]
+    assert "203.0.113.7" not in result["new_content"]
+    assert "seen from <ip>" in result["new_content"]
+
+
+def test_normal_tf_content_is_unchanged_by_redaction():
+    _, github = setup()
+    content = (
+        'resource "aws_security_group" "web" {\n  name = "web-fixed"\n'
+        '  cidr_blocks = ["0.0.0.0/0"]\n  from_port = 443\n}\n'
+    )
+    result = propose(TF_PATH, content, github)
+    assert result["new_content"] == content
+    assert result["title"] == TITLE and result["explanation"] == WHY

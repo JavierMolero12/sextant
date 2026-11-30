@@ -44,8 +44,15 @@ def list_recent_commits(path: str, github: GitHubClient, limit: int = 5) -> dict
 # -- the fix: propose (no side effects) and open the PR (the only write) ---------------------
 
 
+WRITABLE_FILE = re.compile(r"^(envs/demo/[^/]+\.tf|guardrails/[^/]+\.ya?ml)$")
+
+
 def ensure_writable(path: str) -> str:
-    """Return the path in POSIX form if it is a file inside a writable folder, else refuse."""
+    """Return the path in POSIX form if it is an allowed file, else refuse.
+
+    Allowed: envs/demo/<name>.tf and guardrails/<name>.yaml|.yml, with no subfolders. Never
+    tfvars, lock files or scripts: a confused or prompt-injected model must not reach them.
+    """
     clean = path.replace("\\", "/")
     parts = clean.split("/")
     refused = (
@@ -53,11 +60,41 @@ def ensure_writable(path: str) -> str:
         or re.match(r"^[A-Za-z]:", clean)
         or any(part in ("", ".", "..") for part in parts)
         or not clean.startswith(WRITABLE_PREFIXES)
+        or not WRITABLE_FILE.match(clean)
     )
     if refused:
-        allowed = " o ".join(WRITABLE_PREFIXES)
-        raise ValueError(f"Solo puedo proponer cambios en {allowed} (ruta recibida: {path})")
+        raise ValueError(
+            "Solo puedo proponer cambios en envs/demo/*.tf o en guardrails/*.yaml "
+            f"(ruta recibida: {path})"
+        )
     return clean
+
+
+# -- redaction: the PR text goes to a public repo ---------------------------------------------
+
+_ARN = re.compile(r"arn:aws:(?:sts|iam)::[\w+=,.@/:-]*[\w+=@/-]")
+_ACCOUNT_ID = re.compile(r"(?<!\d)\d{12}(?!\d)")
+_IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
+_OPEN_WORLD = "0.0.0.0"
+
+
+def redact(text: str, keep_cidrs: bool = False) -> str:
+    """Hide ARNs, 12-digit account ids and IPv4 addresses.
+
+    0.0.0.0 stays (it is the open-to-the-world rule, not a person's address). With keep_cidrs,
+    an IP written as a CIDR block (10.0.0.0/16) stays too: in Terraform code that is config.
+    """
+
+    def ip(match: re.Match[str]) -> str:
+        if match.group(0) == _OPEN_WORLD:
+            return match.group(0)
+        if keep_cidrs and text[match.end() : match.end() + 1] == "/":
+            return match.group(0)
+        return "<ip>"
+
+    text = _ARN.sub("<arn>", text)
+    text = _ACCOUNT_ID.sub("<account_id>", text)
+    return _IPV4.sub(ip, text)
 
 
 def _check_text(title: str, explanation: str) -> tuple[str, str]:
@@ -130,6 +167,9 @@ def propose_fix(
     """
     path = ensure_writable(file_path)
     title, explanation = _check_text(title, explanation)
+    # Before the diff, so a person reviews exactly the text that will be posted publicly.
+    title, explanation = redact(title), redact(explanation)
+    new_content = redact(new_content, keep_cidrs=True)
     if path.endswith(".tf"):
         new_content = fmt(new_content)
     _check_yaml(path, new_content)
