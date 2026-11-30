@@ -1,0 +1,89 @@
+import json
+
+import pytest
+
+from sextant.findings import (
+    Decision,
+    Evidence,
+    Finding,
+    Risk,
+    finding_from_tool,
+    finding_to_dict,
+    verify_evidence,
+)
+
+
+def make_finding(evidence) -> Finding:
+    return Finding(
+        address="aws_security_group.web",
+        attribute="ingress",
+        before="[]",
+        after="ssh abierto",
+        risk=Risk.ALTO,
+        decision=Decision.REVERTIR,
+        explanation="x",
+        evidence=evidence,
+    )
+
+
+def tool_args(**over) -> dict:
+    data = {
+        "address": "aws_security_group.web",
+        "attribute": "ingress",
+        "before": "[]",
+        "after": "ssh abierto",
+        "risk": "alto",
+        "decision": "revertir",
+        "explanation": "Alguien abrio el 22.",
+        "evidence": [{"tool": "check_drift", "detail": "d", "ref": "sg-0abc"}],
+    }
+    data.update(over)
+    return data
+
+
+def test_seen_reference_is_verified():
+    f = make_finding([Evidence("check_drift", "d", "sg-0abc")])
+    assert verify_evidence(f, ["resultado con sg-0abc dentro"]).verified is True
+
+
+def test_unseen_reference_is_unverified():
+    f = make_finding([Evidence("check_drift", "d", "sg-9999")])
+    out = verify_evidence(f, ["resultado con sg-0abc dentro"])
+    assert out.verified is False
+    assert f.verified is True  # original untouched
+
+
+def test_missing_ref_is_unverified():
+    f = make_finding([Evidence("check_drift", "d", "")])
+    assert verify_evidence(f, ["algo"]).verified is False
+
+
+def test_finding_from_tool_builds_finding():
+    f = finding_from_tool(tool_args())
+    assert f.risk is Risk.ALTO and f.decision is Decision.REVERTIR
+    assert f.evidence == [Evidence("check_drift", "d", "sg-0abc")]
+    assert f.verified is True and f.rule_note is None
+
+
+def test_finding_from_tool_rejects_unknown_risk():
+    with pytest.raises(ValueError, match="critico"):
+        finding_from_tool(tool_args(risk="critico"))
+
+
+def test_finding_from_tool_rejects_unknown_decision():
+    with pytest.raises(ValueError, match="borrar"):
+        finding_from_tool(tool_args(decision="borrar"))
+
+
+def test_finding_from_tool_rejects_missing_field():
+    data = tool_args()
+    del data["explanation"]
+    with pytest.raises(ValueError, match="explanation"):
+        finding_from_tool(data)
+
+
+def test_finding_to_dict_is_json_serializable():
+    d = finding_to_dict(finding_from_tool(tool_args()))
+    assert d["risk"] == "alto" and d["decision"] == "revertir"
+    assert d["evidence"] == [{"tool": "check_drift", "detail": "d", "ref": "sg-0abc"}]
+    json.dumps(d)
