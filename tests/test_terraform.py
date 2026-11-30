@@ -74,7 +74,14 @@ def test_deleted_resource_is_reported():
 class FakeRunner:
     """Records commands and answers from a script keyed by terraform subcommand."""
 
-    def __init__(self, plan_code: int = 0, plan_stderr: str = "", show_stdout: str = "{}"):
+    def __init__(self, plan_code: int = 0,
+        plan_stderr: str = "",
+        show_stdout: str = "{}",
+        init_code: int = 0,
+        init_stderr: str = "",
+    ):
+        self.init_code = init_code
+        self.init_stderr = init_stderr
         self.calls: list[tuple[list[str], Path, dict[str, str]]] = []
         self.plan_code = plan_code
         self.plan_stderr = plan_stderr
@@ -82,6 +89,8 @@ class FakeRunner:
 
     def __call__(self, cmd, cwd, env):
         self.calls.append((list(cmd), cwd, dict(env)))
+        if "init" in cmd:
+            return self.init_code, "", self.init_stderr
         if "plan" in cmd:
             return self.plan_code, "", self.plan_stderr
         if "show" in cmd:
@@ -142,3 +151,22 @@ def test_missing_infra_dir():
     settings = Settings(anthropic_api_key=None, github_token=None)
     with pytest.raises(DriftCheckError, match="INFRA_DIR"):
         run_drift_check(settings, FakeRunner())
+
+
+def test_auth_failure_at_init_names_profile():
+    runner = FakeRunner(init_code=1, init_stderr="Error: ExpiredToken: token expired")
+    with pytest.raises(DriftCheckError) as exc:
+        run_drift_check(make_settings(), runner)
+    assert "sextant-readonly" in str(exc.value)
+
+
+def test_non_auth_failure_at_init_names_step():
+    runner = FakeRunner(init_code=1, init_stderr="backend exploded")
+    with pytest.raises(DriftCheckError, match="terraform init ha fallado: backend exploded"):
+        run_drift_check(make_settings(), runner)
+
+
+def test_invalid_show_json_is_spanish_error():
+    runner = FakeRunner(plan_code=2, show_stdout="")
+    with pytest.raises(DriftCheckError, match="JSON válido"):
+        run_drift_check(make_settings(), runner)

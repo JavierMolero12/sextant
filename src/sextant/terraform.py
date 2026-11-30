@@ -105,21 +105,23 @@ def parse_drift(plan: dict) -> list[DriftItem]:
     return items
 
 
-def _fail(settings: Settings, stderr: str) -> DriftCheckError:
+def _failure(settings: Settings, what: str, stderr: str) -> DriftCheckError:
+    """Spanish error for a failed step: names the profile on auth problems, else the step."""
     if any(marker in stderr for marker in AUTH_MARKERS):
         return DriftCheckError(
             f"No puedo usar el perfil de AWS «{settings.aws_profile}»: "
             "revisa ~/.aws/config y que la sesión no haya caducado"
         )
     tail = "\n".join(stderr.strip().splitlines()[-5:])
-    return DriftCheckError(f"terraform plan ha fallado: {tail}")
+    return DriftCheckError(f"{what} ha fallado: {tail}")
 
 
-def _run_checked(runner: Runner, cmd: list[str], cwd: Path, env: Mapping[str, str], what: str) -> str:
+def _run_checked(
+    settings: Settings, runner: Runner, cmd: list[str], cwd: Path, env: Mapping[str, str], what: str
+) -> str:
     code, out, err = runner(cmd, cwd, env)
     if code != 0:
-        tail = "\n".join(err.strip().splitlines()[-5:])
-        raise DriftCheckError(f"{what} ha fallado: {tail}")
+        raise _failure(settings, what, err)
     return out
 
 
@@ -131,8 +133,8 @@ def run_drift_check(settings: Settings, runner: Runner = subprocess_runner) -> l
     env = {"AWS_PROFILE": settings.aws_profile, "AWS_REGION": settings.aws_region}
     tf = ["terraform", f"-chdir={DEMO_DIR}"]
 
-    _run_checked(runner, ["git", "-C", str(infra), "pull", "--ff-only"], infra, env, "git pull")
-    _run_checked(runner, [*tf, "init", "-input=false"], infra, env, "terraform init")
+    _run_checked(settings, runner, ["git", "-C", str(infra), "pull", "--ff-only"], infra, env, "git pull")
+    _run_checked(settings, runner, [*tf, "init", "-input=false"], infra, env, "terraform init")
 
     with tempfile.TemporaryDirectory() as tmp:
         plan_file = str(Path(tmp) / "drift.tfplan")
@@ -145,9 +147,13 @@ def run_drift_check(settings: Settings, runner: Runner = subprocess_runner) -> l
         if code == 0:
             return []
         if code != 2:
-            raise _fail(settings, err)
-        out = _run_checked(runner, [*tf, "show", "-json", plan_file], infra, env, "terraform show")
-    return parse_drift(json.loads(out))
+            raise _failure(settings, "terraform plan", err)
+        out = _run_checked(settings, runner, [*tf, "show", "-json", plan_file], infra, env, "terraform show")
+    try:
+        plan = json.loads(out)
+    except json.JSONDecodeError as exc:
+        raise DriftCheckError("terraform show no ha devuelto un JSON válido") from exc
+    return parse_drift(plan)
 
 
 def drift_item_to_dict(item: DriftItem) -> dict:
