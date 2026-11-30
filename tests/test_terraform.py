@@ -295,6 +295,15 @@ def test_subprocess_runner_is_isolated(monkeypatch):
         assert name not in seen["env"]
 
 
+def test_subprocess_runner_missing_program_is_a_spanish_drift_error(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        raise FileNotFoundError(2, "El sistema no puede encontrar el archivo especificado")
+
+    monkeypatch.setattr(terraform.subprocess, "run", fake_run)
+    with pytest.raises(DriftCheckError, match="No encuentro el programa «terraform».*PATH"):
+        terraform.subprocess_runner(["terraform", "init"], Path("."), {})
+
+
 def test_subprocess_runner_timeout_is_a_spanish_drift_error(monkeypatch):
     def fake_run(cmd, **kwargs):
         raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])

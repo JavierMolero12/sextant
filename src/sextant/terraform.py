@@ -83,6 +83,11 @@ def subprocess_runner(cmd: list[str], cwd: Path, env: Mapping[str, str]) -> tupl
             f"«{what}» ha tardado más de {minutes} minutos y lo he cancelado. "
             "Revisa la red, la sesión de AWS y el bloqueo del estado."
         ) from exc
+    except OSError as exc:
+        raise DriftCheckError(
+            f"No encuentro el programa «{cmd[0]}» o no puedo ejecutarlo: "
+            "instálalo o añade su carpeta al PATH."
+        ) from exc
     return result.returncode, result.stdout, result.stderr
 
 
