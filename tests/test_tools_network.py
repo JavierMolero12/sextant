@@ -18,12 +18,14 @@ def ec2():
     )
 
 
-def _eni(eni_id, description=None, public_ip=None):
+def _eni(eni_id, description=None, public_ip=None, association=None):
     eni = {"NetworkInterfaceId": eni_id}
     if description is not None:
         eni["Description"] = description
     if public_ip is not None:
         eni["Association"] = {"PublicIp": public_ip}
+    elif association is not None:
+        eni["Association"] = association
     return eni
 
 
@@ -73,6 +75,33 @@ def test_private_only_is_internal(ec2):
         {"id": "eni-0bbb2222", "description": None, "public_ip": None},
     ]
     assert result["summary"] == "Conectado a 2 interfaces sin IP pública"
+
+
+def test_association_without_public_ip_is_not_public(ec2):
+    # Real AWS can return an Association with no PublicIp, e.g. {"IpOwnerId": "amazon"}.
+    amazon = _eni("eni-0aaa1111", "NAT", association={"IpOwnerId": "amazon"})
+    result = _run(ec2, [(_params(), {"NetworkInterfaces": [amazon]})])
+
+    assert result["interfaces"] == [{"id": "eni-0aaa1111", "description": "NAT", "public_ip": None}]
+    assert result["exposure"] == "interna"
+    assert result["summary"] == "Conectado a 1 interfaces sin IP pública"
+
+
+def test_counts_all_and_public_interfaces(ec2):
+    interfaces = [
+        _eni("eni-0aaa1111", "Web 1", public_ip="203.0.113.10"),
+        _eni("eni-0bbb2222", "Interna", association={"IpOwnerId": "amazon"}),
+        _eni("eni-0ccc3333", "Web 2", public_ip="203.0.113.11"),
+    ]
+    result = _run(ec2, [(_params(), {"NetworkInterfaces": interfaces})])
+
+    assert result["exposure"] == "inmediata"
+    assert [i["public_ip"] for i in result["interfaces"]] == [
+        "203.0.113.10",
+        None,
+        "203.0.113.11",
+    ]
+    assert result["summary"] == ("Conectado a 3 interfaces, 2 con IP pública: exposición inmediata")
 
 
 @pytest.mark.parametrize(
