@@ -346,6 +346,13 @@ def phases(*values):
     return check
 
 
+async def _with_open_pr(client) -> str:
+    fix_id = await _proposal_id(client)
+    opened_pr = await client.post(f"/api/proposals/{fix_id}/pull-request")
+    assert opened_pr.json() == PR
+    return fix_id
+
+
 async def test_follow_streams_updates():
     merged = {"number": 7, "state": "closed", "merged": True, "merge_commit_sha": MERGE_SHA}
     open_pr = {"number": 7, "state": "open", "merged": False, "merge_commit_sha": None}
@@ -356,7 +363,9 @@ async def test_follow_streams_updates():
         get_drift_addresses=lambda: set(),
         poll_seconds=0,
     )
-    async with served(make_app(follow=follow)) as client:
+    toolbox = scan_toolbox(open_pull_request=PR_OPENED)
+    async with served(make_app(toolbox, ScriptedLLM(*scan_script()), follow=follow)) as client:
+        await _with_open_pr(client)
         response = await client.get("/api/pull-requests/7/follow", params={"address": SG})
 
     events = sse(response)
@@ -370,12 +379,64 @@ async def test_follow_streams_updates():
     assert [data["done"] for _, data in events] == [False, False, False, True]
 
 
+async def test_follow_of_a_pr_the_scan_did_not_open_is_404():
+    toolbox = scan_toolbox(open_pull_request=PR_OPENED)
+    async with served(make_app(toolbox, ScriptedLLM(*scan_script()))) as client:
+        before_scan = await client.get("/api/pull-requests/7/follow", params={"address": SG})
+        fix_id = await _proposal_id(client)
+        no_pr_yet = await client.get("/api/pull-requests/7/follow", params={"address": SG})
+        await client.post(f"/api/proposals/{fix_id}/pull-request")
+        wrong_number = await client.get("/api/pull-requests/8/follow", params={"address": SG})
+        wrong_address = await client.get("/api/pull-requests/7/follow", params={"address": "x.y"})
+        zero = await client.get("/api/pull-requests/0/follow", params={"address": SG})
+
+    for response in (before_scan, no_pr_yet, wrong_number, wrong_address, zero):
+        assert response.status_code == 404
+        assert "No encuentro" in response.json()["detail"]
+
+
+async def test_a_second_scan_works_after_the_stream_died():
+    toolbox = FakeToolBox(check_drift=ConnectionError("server gone"))
+    llm = ScriptedLLM(call("check_drift"), reply(text("Todo bien.")))
+    async with served(make_app(toolbox, llm)) as client:
+        first = await scanned(client)
+        toolbox.outcomes["check_drift"] = SG_DRIFT
+        second = await client.post("/api/scan")
+
+    assert first[-1][0] == "error"
+    assert second.status_code == 200
+    assert sse(second)[-1][0] == "scan_finished"
+
+
+async def test_cross_site_posts_are_refused():
+    toolbox = scan_toolbox(open_pull_request=PR_OPENED)
+    llm = ScriptedLLM(*scan_script())
+    async with served(make_app(toolbox, llm)) as client:
+        evil = {"Origin": "https://evil.example.com"}
+        scan = await client.post("/api/scan", headers=evil)
+        pr = await client.post("/api/proposals/abc/pull-request", headers=evil)
+        null_origin = await client.post("/api/scan", headers={"Origin": "null"})
+        assert llm.calls == []  # no tokens were spent
+        for origin in ("http://127.0.0.1:8765", "http://localhost:8765"):
+            ok = await client.post("/api/scan", headers={"Origin": origin})
+            assert ok.status_code == 200
+            llm.script = scan_script()
+        no_origin = await client.post("/api/scan")
+
+    for response in (scan, pr, null_origin):
+        assert response.status_code == 403
+        assert "origen" in response.json()["detail"]
+    assert no_origin.status_code == 200
+
+
 async def test_a_follow_that_breaks_still_ends_with_a_final_update():
     def broken(_number):
         raise RuntimeError("boom")
 
     follow = FollowDeps(get_pr=broken, get_runs=never, get_drift_addresses=never)
-    async with served(make_app(follow=follow)) as client:
+    toolbox = scan_toolbox(open_pull_request=PR_OPENED)
+    async with served(make_app(toolbox, ScriptedLLM(*scan_script()), follow=follow)) as client:
+        await _with_open_pr(client)
         response = await client.get("/api/pull-requests/7/follow", params={"address": SG})
 
     stage, data = sse(response)[-1]

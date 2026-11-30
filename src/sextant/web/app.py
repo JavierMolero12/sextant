@@ -19,9 +19,9 @@ from typing import Any
 
 import anthropic
 import boto3
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from sextant.agent import (
@@ -48,6 +48,9 @@ STATIC_DIR = Path(__file__).parent / "static"
 # The page has no login and only listens on 127.0.0.1. Checking the Host header as well stops
 # DNS rebinding: a page on another domain that resolves to 127.0.0.1 gets a 400.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+# A page on another site can still fire a POST at 127.0.0.1 from the user's browser (no CORS
+# needed to send it), so browsers' Origin header is checked on every POST.
+ALLOWED_ORIGINS = ["http://127.0.0.1:8765", "http://localhost:8765"]
 SSE_HEADERS = {"Cache-Control": "no-cache"}
 UNEXPECTED = "Mira la terminal donde lo arrancaste."
 
@@ -165,6 +168,16 @@ def create_app(
 
     app = FastAPI(title="sextant", lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+
+    @app.middleware("http")
+    async def same_origin_posts(request: Request, call_next):
+        # No Origin means curl or a test; a browser always sends it on a cross-site POST.
+        origin = request.headers.get("origin")
+        if request.method == "POST" and origin is not None and origin not in ALLOWED_ORIGINS:
+            detail = "Petición rechazada: el origen no es la página de sextant."
+            return JSONResponse({"detail": detail}, status_code=403)
+        return await call_next(request)
+
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)
@@ -247,6 +260,13 @@ def create_app(
 
     @app.get("/api/pull-requests/{number}/follow")
     async def follow_pull_request(number: int, address: str) -> StreamingResponse:
+        # Each poll runs Terraform, so only follow a PR that this scan opened for this address.
+        opened = any(
+            p.address == address and p.pr is not None and p.pr["number"] == number
+            for p in app.state.scan.proposals.values()
+        )
+        if number <= 0 or not opened:
+            raise HTTPException(404, "No encuentro ese Pull Request en el escaneo actual.")
         return StreamingResponse(
             follow_stream(number, address), media_type="text/event-stream", headers=SSE_HEADERS
         )
