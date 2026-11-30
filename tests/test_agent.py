@@ -23,6 +23,7 @@ from sextant.toolbox import ToolOutcome
 
 MODEL = "claude-sonnet-5-5"
 SG = "aws_security_group.web"
+SG_ID = "sg-0a1b2c3d4e5f60718"
 EVENT_ID = "3f1c9a2e-7b41-4d0a-9c55-0e8d2b6a1f77"
 SSH_RULE = {
     "protocol": "tcp",
@@ -41,6 +42,7 @@ SG_DRIFT = ToolOutcome(
                 "name": "web",
                 "action": "update",
                 "changes": [{"attribute": "ingress", "before": [], "after": [SSH_RULE]}],
+                "resource_id": SG_ID,
             }
         ],
         "count": 1,
@@ -190,7 +192,12 @@ async def test_case1_happy_path():
 
     assert scan.drift == {
         SG: DriftItem(
-            SG, "aws_security_group", "web", "update", [AttributeChange("ingress", [], [SSH_RULE])]
+            SG,
+            "aws_security_group",
+            "web",
+            "update",
+            [AttributeChange("ingress", [], [SSH_RULE])],
+            resource_id=SG_ID,
         )
     }
     # Every scan starts from an empty history with the fixed task.
@@ -347,3 +354,117 @@ async def test_scan_without_api_key_says_what_is_missing(capsys):
     await scan_once(settings=load_settings({}))
 
     assert capsys.readouterr().out.strip() == "Falta ANTHROPIC_API_KEY en el fichero .env"
+
+
+async def test_echoed_arguments_do_not_count_as_evidence():
+    """A model that passes a made-up value as an argument cannot then cite its echo."""
+    scan = Scan()
+    args = finding_args(ref="ana.garcia")
+    echo = ToolOutcome(
+        ok=True,
+        data={"resource_id": "ana.garcia", "events": [], "summary": "Sin cambios registrados"},
+        text="{}",
+    )
+    llm = ScriptedLLM(
+        call("check_drift"),
+        call("get_resource_events", {"resource_id": "ana.garcia"}, id="toolu_2"),
+        call("record_finding", args, id="toolu_3"),
+        reply(text("Hecho.")),
+    )
+    toolbox = FakeToolBox(
+        check_drift=SG_DRIFT, get_resource_events=echo, record_finding=recorded(args)
+    )
+    await run(scan, toolbox, llm)
+
+    assert scan.findings[0].verified is False
+    assert "Sin cambios registrados" in scan.seen[1]
+    assert "ana.garcia" not in scan.seen[1]
+
+
+async def test_finding_for_an_address_without_drift_is_refused():
+    """Otherwise a made-up address would skip the fixed rule."""
+    scan = Scan()
+    args = {**finding_args(risk="bajo", decision="informar"), "address": "aws_s3_bucket.otro"}
+    llm = ScriptedLLM(
+        call("check_drift"),
+        call("record_finding", args, id="toolu_2"),
+        reply(text("Hecho.")),
+    )
+    toolbox = FakeToolBox(check_drift=SG_DRIFT, record_finding=recorded(args))
+    events = await run(scan, toolbox, llm)
+
+    assert not any(isinstance(e, FindingRecorded) for e in events)
+    assert scan.findings == []
+    finished = [e for e in events if isinstance(e, StepFinished)]
+    assert finished[-1].ok is False
+    [result] = last_tool_results(llm)
+    assert result["is_error"] is True
+    assert result["content"].startswith(
+        "Esa dirección no está entre las diferencias de check_drift: aws_s3_bucket.otro"
+    )
+
+
+async def test_padded_address_matches_the_drift():
+    scan = Scan()
+    args = {**finding_args(risk="bajo", decision="informar"), "address": f"  {SG} "}
+    llm, toolbox = finding_scan(args)
+    await run(scan, toolbox, llm)
+
+    [finding] = scan.findings
+    assert finding.address == SG
+    assert finding.risk == Risk.ALTO  # the floor still applies
+
+
+async def test_two_tool_calls_in_one_turn_answer_in_one_message():
+    scan = Scan()
+    both = reply(
+        thinking(),
+        tool_use("check_drift", {}, id="toolu_a"),
+        tool_use("get_resource_events", {"resource_id": SG_ID}, id="toolu_b"),
+        stop_reason="tool_use",
+    )
+    llm = ScriptedLLM(both, reply(text("Hecho.")))
+    toolbox = FakeToolBox(check_drift=SG_DRIFT, get_resource_events=EVENTS)
+    await run(scan, toolbox, llm)
+
+    sent = llm.calls[1]["messages"]
+    assert len(sent) == 3
+    assistant, results = sent[1], sent[2]
+    assert assistant["role"] == "assistant"
+    assert [b.type for b in assistant["content"]] == ["thinking", "tool_use", "tool_use"]
+    assert assistant["content"][0].signature == "sig"
+    assert results["role"] == "user"
+    assert [r["tool_use_id"] for r in results["content"]] == ["toolu_a", "toolu_b"]
+    assert [r["is_error"] for r in results["content"]] == [False, False]
+
+
+async def test_record_finding_and_propose_fix_without_data_are_errors():
+    for tool in ("record_finding", "propose_fix"):
+        scan = Scan()
+        empty = ToolOutcome(ok=True, data=None, text="no es JSON")
+        llm = ScriptedLLM(call("check_drift"), call(tool, {}, id="toolu_2"), reply(text("Hecho.")))
+        events = await run(scan, FakeToolBox(check_drift=SG_DRIFT, **{tool: empty}), llm)
+
+        assert not any(isinstance(e, (FindingRecorded, FixProposed)) for e in events)
+        assert scan.findings == [] and scan.proposals == {}
+        [result] = last_tool_results(llm)
+        assert result["is_error"] is True, tool
+
+
+async def test_failed_tool_result_is_not_seen():
+    scan = Scan()
+    down = ToolOutcome(
+        ok=False, data=None, text="No puedo usar el perfil de AWS «sextant-readonly»"
+    )
+    llm = ScriptedLLM(
+        call("get_resource_events", {"resource_id": SG_ID}),
+        reply(text("CloudTrail no responde.")),
+    )
+    await run(scan, FakeToolBox(get_resource_events=down), llm)
+
+    assert scan.seen == []
+
+
+def test_system_prompt_points_to_resource_id_and_legitimo():
+    assert "resource_id" in SYSTEM_PROMPT
+    assert "legitimo" in SYSTEM_PROMPT

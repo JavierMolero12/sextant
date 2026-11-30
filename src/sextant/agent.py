@@ -18,7 +18,13 @@ from typing import Any
 import anthropic
 
 from sextant.config import Settings, load_settings
-from sextant.findings import Finding, finding_from_tool, finding_to_dict, verify_evidence
+from sextant.findings import (
+    Finding,
+    finding_from_tool,
+    finding_to_dict,
+    json_leaves,
+    verify_evidence,
+)
 from sextant.rules import apply_floor
 from sextant.terraform import AttributeChange, DriftItem
 from sextant.toolbox import ToolBox, ToolOutcome, connect_toolbox
@@ -49,9 +55,11 @@ código. Un cambio legítimo hecho a mano se pierde si no se pasa antes al códi
 Cómo trabajas:
 1. Empieza siempre por check_drift. Si no hay diferencias, dilo y termina.
 2. Por cada recurso con diferencias, investiga antes de concluir:
-   - quién y cuándo: get_resource_events con el id real del recurso en AWS (el id sg-… del \
-grupo, el nombre del bucket). CloudTrail tarda unos minutos en mostrar un cambio reciente;
-   - en un grupo de seguridad, a qué está conectado: get_security_group_usage;
+   - quién y cuándo: get_resource_events con el resource_id que devuelve check_drift para ese \
+recurso (su id real en AWS: el sg-… del grupo, el nombre del bucket). CloudTrail tarda unos \
+minutos en mostrar un cambio reciente;
+   - en un grupo de seguridad, a qué está conectado: get_security_group_usage con ese mismo \
+resource_id;
    - si el código cambió hace poco (un cambio hecho por código y aún no aplicado no es un \
 cambio a mano): list_recent_commits y, si hace falta, read_terraform_file.
 3. Registra una conclusión por cada diferencia con record_finding, con el riesgo y la decisión. \
@@ -74,6 +82,9 @@ deny_security_group_ingress; el fichero se llama guardrails/<id>.yaml.)
 read_terraform_file y propón con propose_fix su contenido COMPLETO en envs/demo/*.tf con solo \
 el cambio necesario, conservando los comentarios. Avisa de que ese PR debe fusionarse antes \
 que cualquier otro, porque cualquier apply desharía el cambio mientras no esté en el código.
+     Un cambio a mano que añade protección (por ejemplo, activar el versionado de un bucket), \
+con un autor claro en CloudTrail y sin un commit que lo explique, puede ser legitimo con \
+pasar_al_codigo; si dudas, usa revisar_a_mano.
    - informar (riesgo bajo, ruido): sin arreglo. Explica que el próximo apply devolverá el valor \
 del código.
    - revisar_a_mano: cuando no puedes decidir.
@@ -216,7 +227,7 @@ async def run_scan(
                 names = ", ".join(sorted(allowed))
                 message = f"La herramienta «{call.name}» no está disponible. Usa solo: {names}."
                 outcome = ToolOutcome(ok=False, data=None, text=message)
-            outcome, event = _absorb(scan, call.name, outcome)
+            outcome, event = _absorb(scan, call.name, dict(call.input), outcome)
             yield StepFinished(step, call.name, title, outcome.ok, _summary(outcome))
             if event is not None:
                 yield event
@@ -231,14 +242,18 @@ async def run_scan(
 
 
 def _absorb(
-    scan: Scan, tool: str, outcome: ToolOutcome
+    scan: Scan, tool: str, arguments: dict[str, Any], outcome: ToolOutcome
 ) -> tuple[ToolOutcome, FindingRecorded | FixProposed | None]:
     """Fold a tool outcome into the scan. Returns the outcome the model should read (it may
     become an error, or carry the program's corrected finding) and the event to emit, if any."""
     if not outcome.ok:
         return outcome, None
+    if tool in ECHO_TOOLS and not outcome.data:
+        return _error(f"La herramienta {tool} no ha devuelto datos. Vuelve a llamarla."), None
     if tool not in ECHO_TOOLS:
-        scan.seen.append(_full_text(outcome))
+        seen = _seen_text(outcome, arguments)
+        if seen:
+            scan.seen.append(seen)
     try:
         if tool == "check_drift" and outcome.data:
             for raw in outcome.data.get("drift") or []:
@@ -246,6 +261,14 @@ def _absorb(
                 scan.drift[item.address] = item
         elif tool == "record_finding" and outcome.data:
             finding = finding_from_tool(outcome.data)
+            if finding.address not in scan.drift:
+                # Without this, a made-up address would skip the fixed risk rule.
+                known = ", ".join(sorted(scan.drift)) or "ninguna"
+                message = (
+                    "Esa dirección no está entre las diferencias de check_drift: "
+                    f"{finding.address}. Las direcciones con diferencias son: {known}."
+                )
+                return _error(message), None
             finding = apply_floor(finding, scan.drift.get(finding.address))
             finding = verify_evidence(finding, scan.seen)
             _store(scan, finding)
@@ -257,8 +280,32 @@ def _absorb(
             return outcome, FixProposed(proposal)
     except (KeyError, TypeError, ValueError) as exc:
         # The server validated these already; if the data is still odd, the model hears it.
-        return ToolOutcome(ok=False, data=None, text=f"Resultado no válido de {tool}: {exc}"), None
+        return _error(f"Resultado no válido de {tool}: {exc}"), None
     return outcome, None
+
+
+def _error(message: str) -> ToolOutcome:
+    return ToolOutcome(ok=False, data=None, text=message)
+
+
+def _seen_text(outcome: ToolOutcome, arguments: dict[str, Any]) -> str:
+    """The result as JSON text for the evidence check, without the leaves that only echo the
+    call's own arguments (a resource_id or path the model chose is not evidence)."""
+    echoed = json_leaves(arguments)
+    if outcome.data is not None:
+        return json.dumps(_drop_leaves(outcome.data, echoed), ensure_ascii=False)
+    text = (outcome.text or "").strip()
+    return "" if text in echoed else text
+
+
+def _drop_leaves(value: Any, echoed: set[str]) -> Any:
+    if isinstance(value, dict):
+        return {key: _drop_leaves(item, echoed) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_drop_leaves(item, echoed) for item in value]
+    if json_leaves(value) & echoed:  # a string or number leaf equal to an argument
+        return None
+    return value
 
 
 def _store(scan: Scan, finding: Finding) -> None:
@@ -285,6 +332,7 @@ def _drift_item(raw: dict[str, Any]) -> DriftItem:
         type=raw["type"],
         name=raw["name"],
         action=raw["action"],
+        resource_id=raw.get("resource_id"),
         changes=[
             AttributeChange(attribute=c["attribute"], before=c["before"], after=c["after"])
             for c in raw.get("changes") or []

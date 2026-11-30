@@ -4,7 +4,12 @@ from pathlib import Path
 import pytest
 
 from sextant.config import Settings
-from sextant.terraform import DriftCheckError, parse_drift, run_drift_check
+from sextant.terraform import (
+    DriftCheckError,
+    drift_item_to_dict,
+    parse_drift,
+    run_drift_check,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -69,6 +74,24 @@ def test_deleted_resource_is_reported():
     [item] = parse_drift(load("plan_deleted.json"))
     assert item.action == "delete"
     assert item.changes == []
+    assert item.resource_id == "sg-0abc123def4567890"  # from change.before
+
+
+def test_resource_id_comes_from_the_plan():
+    [item] = parse_drift(load("plan_ssh_drift.json"))
+    assert item.resource_id == "sg-0abc123def4567890"
+    assert drift_item_to_dict(item)["resource_id"] == "sg-0abc123def4567890"
+
+
+def test_resource_id_falls_back_to_after():
+    [item] = parse_drift(plan_with({"a": 1}, {"a": 2, "id": "db-123"}))
+    assert item.resource_id == "db-123"
+
+
+def test_missing_resource_id_is_none():
+    [item] = parse_drift(plan_with({"a": 1}, {"a": 2}))
+    assert item.resource_id is None
+    assert drift_item_to_dict(item)["resource_id"] is None
 
 
 class FakeRunner:

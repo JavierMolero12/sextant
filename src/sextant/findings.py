@@ -1,5 +1,6 @@
 """Structured findings the model records, plus the evidence check."""
 
+import json
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 
@@ -76,7 +77,7 @@ def finding_from_tool(data: dict) -> Finding:
             )
         )
     return Finding(
-        address=str(data["address"]),
+        address=str(data["address"]).strip(),
         attribute=str(data["attribute"]),
         before=str(data["before"]),
         after=str(data["after"]),
@@ -87,11 +88,34 @@ def finding_from_tool(data: dict) -> Finding:
     )
 
 
+def json_leaves(value: object) -> set[str]:
+    """Every string leaf (stripped) and number leaf (as text) of a JSON value. Keys, booleans
+    and nulls are not leaves."""
+    if isinstance(value, bool) or value is None:
+        return set()
+    if isinstance(value, str):
+        return {value.strip()} if value.strip() else set()
+    if isinstance(value, int | float):
+        return {str(value)}
+    if isinstance(value, dict):
+        return set().union(*(json_leaves(v) for v in value.values()))
+    if isinstance(value, list):
+        return set().union(*(json_leaves(v) for v in value))
+    return set()
+
+
+def _text_leaves(text: str) -> set[str]:
+    try:
+        return json_leaves(json.loads(text))
+    except ValueError:
+        return json_leaves(text)  # not JSON: the whole text is one leaf
+
+
 def verify_evidence(finding: Finding, seen: list[str]) -> Finding:
-    """Mark the finding unverified unless every evidence ref appears in a tool result."""
-    ok = bool(finding.evidence) and all(
-        e.ref and any(e.ref in text for text in seen) for e in finding.evidence
-    )
+    """Mark the finding unverified unless every evidence ref equals a whole leaf (a string or a
+    number) of some tool result in `seen`, which holds JSON texts. A substring is not enough."""
+    leaves = set().union(*(_text_leaves(text) for text in seen))
+    ok = bool(finding.evidence) and all(e.ref and e.ref.strip() in leaves for e in finding.evidence)
     return finding if ok else replace(finding, verified=False)
 
 

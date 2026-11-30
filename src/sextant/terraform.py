@@ -37,6 +37,7 @@ class DriftItem:
     name: str
     action: str  # "update" or "delete"
     changes: list[AttributeChange]
+    resource_id: str | None = None  # the real id in AWS (sg-…, bucket name), when the plan has it
 
 
 class DriftCheckError(Exception):
@@ -71,6 +72,14 @@ def _marker(sensitive: Any, key: str) -> Any:
     return None
 
 
+def _resource_id(before: dict, after: dict | None) -> str | None:
+    for state in (before, after or {}):
+        value = state.get("id") if isinstance(state, dict) else None
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 def parse_drift(plan: dict) -> list[DriftItem]:
     """Turn the `resource_drift` section of a `terraform show -json` plan into DriftItems."""
     items: list[DriftItem] = []
@@ -100,6 +109,7 @@ def parse_drift(plan: dict) -> list[DriftItem]:
                 name=resource["name"],
                 action=action,
                 changes=changes,
+                resource_id=_resource_id(before, after),
             )
         )
     return items
@@ -163,6 +173,7 @@ def drift_item_to_dict(item: DriftItem) -> dict:
         "type": item.type,
         "name": item.name,
         "action": item.action,
+        "resource_id": item.resource_id,
         "changes": [
             {"attribute": c.attribute, "before": c.before, "after": c.after} for c in item.changes
         ],
