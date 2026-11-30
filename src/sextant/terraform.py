@@ -17,6 +17,7 @@ AUTH_MARKERS = (
     "ExpiredToken",
     "NoCredentialProviders",
     "failed to get shared config profile",
+    "failed to load assume role",  # e.g. source_profile is an `aws login` profile
 )
 
 COMMAND_TIMEOUT_SECONDS = 600

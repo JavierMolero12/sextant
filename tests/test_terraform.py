@@ -197,6 +197,20 @@ def test_auth_failure_at_init_names_profile():
     assert "sextant-readonly" in str(exc.value)
 
 
+def test_profile_that_cannot_assume_its_role_names_profile():
+    # Seen for real: source_profile pointing at an `aws login` profile, which Terraform's
+    # Go SDK cannot chain from.
+    stderr = (
+        "Error: failed to load assume role arn:aws:iam::123456789012:role/sextant-readonly, "
+        "of profile sextant-admin, <nil>"
+    )
+    runner = FakeRunner(init_code=1, init_stderr=stderr)
+    with pytest.raises(DriftCheckError) as exc:
+        run_drift_check(make_settings(), runner)
+    assert "sextant-readonly" in str(exc.value)
+    assert "~/.aws/config" in str(exc.value)
+
+
 def test_non_auth_failure_at_init_names_step():
     runner = FakeRunner(init_code=1, init_stderr="backend exploded")
     with pytest.raises(DriftCheckError, match="terraform init ha fallado: backend exploded"):
