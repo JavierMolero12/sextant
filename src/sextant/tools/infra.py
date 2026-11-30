@@ -88,6 +88,15 @@ def _check_yaml(path: str, content: str) -> None:
         raise ValueError(f"El campo kind del guardrail debe ser {GUARDRAIL_KIND}.")
 
 
+def _github_problem(exc: GitHubError, doing: str) -> ValueError:
+    """Turn a GitHub failure into a clear Spanish ValueError."""
+    if exc.status in (401, 403):
+        return ValueError(
+            f"No puedo {doing}: problema con el token o sus permisos de GitHub. {exc}"
+        )
+    return ValueError(f"No puedo {doing}: {exc}")
+
+
 def terraform_fmt(text: str) -> str:
     """Format Terraform text with `terraform fmt -` (stdin in, formatted text out)."""
     try:
@@ -125,9 +134,11 @@ def propose_fix(
         new_content = fmt(new_content)
     _check_yaml(path, new_content)
     try:
+        # Check the repo is reachable first: a 404 from a bad token must not look like a new file.
+        github.branch_head("main")
         existing = github.get_file_or_none(path)
     except GitHubError as exc:
-        raise ValueError(f"No puedo leer {path} en main: {exc}") from exc
+        raise _github_problem(exc, f"leer {path} en main") from exc
 
     if existing is None:
         current, blob_sha = "", None
@@ -175,8 +186,11 @@ def open_pull_request(
     title, explanation = _check_text(title, explanation)
     _check_yaml(path, new_content)
 
-    head = github.branch_head(base)
-    existing = github.get_file_or_none(path, ref=head)
+    try:
+        head = github.branch_head(base)
+        existing = github.get_file_or_none(path, ref=head)
+    except GitHubError as exc:
+        raise _github_problem(exc, f"leer {path} en {base}") from exc
     if base_blob_sha is None:
         if existing is not None:
             raise ValueError("El fichero ya existe en main desde la propuesta. Vuelve a escanear.")
@@ -186,9 +200,19 @@ def open_pull_request(
         )
 
     branch = f"sextant/fix-{now():%Y%m%d-%H%M%S}"
-    github.create_branch(branch, head)
-    github.put_file(path, new_content, title, branch, base_blob_sha)
-    pr = github.create_pull_request(title, explanation + PR_FOOTER, head=branch, base=base)
+    try:
+        github.create_branch(branch, head)
+    except GitHubError as exc:
+        raise _github_problem(exc, "crear la rama del PR") from exc
+    try:
+        github.put_file(path, new_content, title, branch, base_blob_sha)
+        pr = github.create_pull_request(title, explanation + PR_FOOTER, head=branch, base=base)
+    except GitHubError as exc:
+        try:  # do not leave an orphan branch behind; the original error matters more
+            github.delete_branch(branch)
+        except GitHubError:
+            pass
+        raise _github_problem(exc, "abrir el PR") from exc
     return {
         "number": pr["number"],
         "url": pr["url"],

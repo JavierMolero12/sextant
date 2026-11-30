@@ -130,3 +130,15 @@ def test_user_agent_is_sextant():
     fake = FakeGitHub({"a.tf": "x"})
     client_for(fake).get_file("a.tf")
     assert fake.requests[0].headers["user-agent"] == "sextant"
+
+
+def test_get_file_on_a_directory_is_a_clear_error():
+    fake = FakeGitHub({"envs/demo/main.tf": MAIN_TF})
+    with pytest.raises(GitHubError, match="no es un fichero"):
+        client_for(fake).get_file("envs/demo")
+
+
+def test_delete_branch():
+    fake, github = _with_feature_branch()
+    github.delete_branch("feature")
+    assert "feature" not in fake.heads

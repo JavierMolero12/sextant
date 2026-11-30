@@ -76,6 +76,8 @@ class GitHubClient:
     def get_file(self, path: str, ref: str = "main") -> tuple[str, str]:
         """Return (text, blob_sha). GitHub needs the blob sha back to update the file."""
         data = self._request("GET", f"/contents/{quote(path)}", params={"ref": ref})
+        if not isinstance(data, dict) or data.get("type", "file") != "file":
+            raise GitHubError(f"{path} no es un fichero (¿es una carpeta?)")
         return base64.b64decode(data["content"]).decode(), data["sha"]
 
     def get_file_or_none(self, path: str, ref: str = "main") -> tuple[str, str] | None:
@@ -117,6 +119,9 @@ class GitHubClient:
     # -- writes (only open_pull_request uses these) --------------------------
     def create_branch(self, name: str, from_sha: str) -> None:
         self._request("POST", "/git/refs", json={"ref": f"refs/heads/{name}", "sha": from_sha})
+
+    def delete_branch(self, name: str) -> None:
+        self._request("DELETE", f"/git/refs/heads/{quote(name)}")
 
     def put_file(
         self, path: str, content: str, message: str, branch: str, blob_sha: str | None

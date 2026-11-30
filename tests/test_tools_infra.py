@@ -267,3 +267,64 @@ def test_terraform_fmt_missing_binary_raises_value_error(monkeypatch):
     monkeypatch.setattr(infra.subprocess, "run", fake_run)
     with pytest.raises(ValueError, match="terraform"):
         terraform_fmt("raw")
+
+
+def test_open_pr_branches_from_main_head_and_checks_file_at_that_ref():
+    fake, github = setup()
+    fake.heads["main"] = "e" * 40
+    open_pull_request(
+        TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+    )
+    refs = [r for r in fake.writes() if r.url.path.endswith("/git/refs")]
+    assert fake.body(refs[0])["sha"] == "e" * 40
+    reads = [r for r in fake.requests if "/contents/" in r.url.path and r.method == "GET"]
+    assert reads[0].url.params["ref"] == "e" * 40
+
+
+def test_open_pr_deletes_branch_when_put_file_fails():
+    fake, github = setup()
+    fake.fail_on[("PUT", "/contents/")] = (500, "boom")
+    with pytest.raises(ValueError, match="abrir el PR"):
+        open_pull_request(
+            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+        )
+    assert "sextant/fix-20261130-120000" not in fake.heads
+    assert any(r.method == "DELETE" for r in fake.requests)
+
+
+def test_open_pr_deletes_branch_when_pull_request_fails():
+    fake, github = setup()
+    fake.fail_on[("POST", "/pulls")] = (422, "nope")
+    with pytest.raises(ValueError, match="422"):
+        open_pull_request(
+            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+        )
+    assert "sextant/fix-20261130-120000" not in fake.heads
+
+
+def test_open_pr_surfaces_original_error_if_cleanup_fails():
+    fake, github = setup()
+    fake.fail_on[("PUT", "/contents/")] = (500, "boom")
+    fake.fail_on[("DELETE", "/git/refs/")] = (500, "cleanup boom")
+    with pytest.raises(ValueError, match="boom") as err:
+        open_pull_request(
+            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+        )
+    assert "cleanup" not in str(err.value)
+
+
+def test_open_pr_wraps_auth_errors_as_token_problem():
+    fake, github = setup()
+    fake.fail_with = (401, "Bad credentials")
+    with pytest.raises(ValueError, match="token o sus permisos"):
+        open_pull_request(
+            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+        )
+    assert fake.writes() == []
+
+
+def test_propose_repo_404_is_an_error_not_a_new_file():
+    fake, github = setup()
+    fake.fail_with = (404, "Not Found")
+    with pytest.raises(ValueError, match="404"):
+        propose(GUARDRAIL_PATH, GUARDRAIL, github)

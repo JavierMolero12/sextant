@@ -27,6 +27,8 @@ class FakeGitHub:
         self.workflow_runs: list[dict] = []
         self.requests: list[httpx.Request] = []
         self.fail_with: tuple[int, str] | None = None
+        # (method, route prefix) -> (status, message): fail only matching requests
+        self.fail_on: dict[tuple[str, str], tuple[int, str]] = {}
 
     # -- helpers for tests -------------------------------------------------
     def transport(self) -> httpx.MockTransport:
@@ -50,6 +52,9 @@ class FakeGitHub:
             return httpx.Response(404, json={"message": "Not Found"})
         route = path[len(prefix) :]
         method = request.method
+        for (fail_method, fail_prefix), (status, message) in self.fail_on.items():
+            if method == fail_method and route.startswith(fail_prefix):
+                return httpx.Response(status, json={"message": message})
 
         if method == "GET" and route == "/commits":
             limit = int(request.url.params.get("per_page", 30))
@@ -67,12 +72,26 @@ class FakeGitHub:
             file_path = route[len("/contents/") :]
             ref = request.url.params.get("ref", "main")
             files = self.branches.get(ref) or self._files_at_sha(ref)
+            if files is not None and file_path not in files:
+                children = [
+                    {"type": "file", "path": p, "name": p.rsplit("/", 1)[-1]}
+                    for p in files
+                    if p.startswith(file_path.rstrip("/") + "/")
+                ]
+                if children:  # a folder: GitHub answers with a list
+                    return httpx.Response(200, json=children)
             if files is None or file_path not in files:
                 return httpx.Response(404, json={"message": "Not Found"})
             text = files[file_path]
             encoded = base64.encodebytes(text.encode()).decode()  # GitHub wraps lines too
             return httpx.Response(
-                200, json={"content": encoded, "encoding": "base64", "sha": git_blob_sha(text)}
+                200,
+                json={
+                    "type": "file",
+                    "content": encoded,
+                    "encoding": "base64",
+                    "sha": git_blob_sha(text),
+                },
             )
 
         if method == "GET" and route == "/actions/runs":
@@ -108,6 +127,13 @@ class FakeGitHub:
             commit_sha = hashlib.sha1(f"{branch}{len(self.requests)}".encode()).hexdigest()
             self.heads[branch] = commit_sha
             return httpx.Response(200, json={"commit": {"sha": commit_sha}})
+
+        if method == "DELETE" and (m := re.fullmatch(r"/git/refs/heads/(.+)", route)):
+            if m[1] not in self.heads or m[1] == "main":
+                return httpx.Response(422, json={"message": "Reference does not exist"})
+            del self.heads[m[1]]
+            del self.branches[m[1]]
+            return httpx.Response(204)
 
         if method == "POST" and route == "/pulls":
             body = self.body(request)
