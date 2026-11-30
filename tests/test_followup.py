@@ -140,3 +140,46 @@ async def test_drift_still_present_keeps_waiting():
 
     assert [u.stage for u in updates] == ["merged", "applied", "resolved"]
     assert len(clock.sleeps) == 2
+
+
+async def test_only_non_apply_runs_never_count_as_applied():
+    updates, _ = await watch(phases(MERGED), phases([run(name="plan")]), phases(set()))
+
+    assert [u.stage for u in updates] == ["merged", "timeout"]
+
+
+async def test_runs_are_looked_up_by_the_merge_commit_sha():
+    seen: list[str] = []
+
+    def get_runs(sha):
+        seen.append(sha)
+        return [run()]
+
+    await watch(phases(MERGED), get_runs, phases(set()))
+
+    assert seen == [SHA]
+
+
+async def test_resolved_only_after_apply_succeeds():
+    calls: list[str] = []
+    runs = phases([run(status="in_progress", conclusion=None)], [run()])
+
+    def get_runs(sha):
+        calls.append("runs")
+        return runs(sha)
+
+    def get_drift():
+        calls.append("drift")
+        return set()  # already clean from the very start
+
+    updates, _ = await watch(phases(MERGED), get_runs, get_drift)
+
+    assert [u.stage for u in updates] == ["merged", "applied", "resolved"]
+    assert calls == ["runs", "runs", "drift"]
+
+
+async def test_timeout_without_error_has_no_last_error_part():
+    updates, _ = await watch(phases(OPEN), phases([]), phases(set()))
+
+    assert [u.stage for u in updates] == ["waiting_merge", "timeout"]
+    assert "Último error" not in updates[-1].message
