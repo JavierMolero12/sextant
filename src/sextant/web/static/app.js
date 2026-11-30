@@ -347,7 +347,11 @@ function renderProposal(card) {
 function renderCard(card) {
   const sig = JSON.stringify([card.proposal?.id, card.pr, card.prError, card.opening, state.scanning]);
   if (card.node && card.sig === sig) {
-    if (card.follow.length) syncFollow(card);
+    if (card.follow.length) {
+      const list = syncFollow(card);
+      // The first stage can arrive after the card was built without a list: attach it now.
+      if (!list.parentNode) card.node.querySelector(".proposal")?.append(list);
+    }
     return card.node;
   }
   card.sig = sig;
