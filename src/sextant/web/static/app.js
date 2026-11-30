@@ -172,10 +172,19 @@ function closingBold(text, from) {
 async function* readEvents(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
+  let held = ""; // a trailing "\r" waits for the next chunk: it may be half of a "\r\n"
   while (true) {
     const { value, done } = await reader.read();
-    if (done) return;
-    buffer += value.replace(/\r\n/g, "\n");
+    if (done) {
+      buffer = (buffer + held).replace(/\r\n?/g, "\n");
+      const last = parseEvent(buffer); // a stream that ends without a blank line
+      if (last) yield last;
+      return;
+    }
+    const text = held + value;
+    held = text.endsWith("\r") ? "\r" : "";
+    buffer += text.slice(0, text.length - held.length);
+    buffer = buffer.replace(/\r\n?/g, "\n"); // the whole buffer, not each chunk
     let end;
     while ((end = buffer.indexOf("\n\n")) !== -1) {
       const event = parseEvent(buffer.slice(0, end));
@@ -192,7 +201,12 @@ function parseEvent(block) {
     if (line.startsWith("event:")) name = line.slice(6).trim();
     else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
   }
-  return data.length ? [name, JSON.parse(data.join("\n"))] : null;
+  if (!data.length) return null;
+  try {
+    return [name, JSON.parse(data.join("\n"))];
+  } catch {
+    return null; // a bad event is skipped; the rest of the scan still counts
+  }
 }
 
 // -- header ---------------------------------------------------------------------------------
@@ -246,10 +260,10 @@ function renderCounts() {
   if (!state.scanned && total === 0) return;
   const pill = (text, risk) => countsBar.append(el("span", `pill${risk ? ` ${risk}` : ""}`, text));
   pill(`${total} ${total === 1 ? "diferencia" : "diferencias"}`);
-  if (count("alto")) pill(`${count("alto")} riesgo alto`, "alto");
+  pill(`${count("alto")} riesgo alto`, "alto");
   if (count("sin_decidir")) pill(`${count("sin_decidir")} sin decidir`, "sin_decidir");
-  if (count("legitimo")) pill(`${count("legitimo")} ${count("legitimo") === 1 ? "legítima" : "legítimas"}`, "legitimo");
-  if (count("bajo")) pill(`${count("bajo")} riesgo bajo`);
+  pill(`${count("legitimo")} ${count("legitimo") === 1 ? "legítima" : "legítimas"}`, "legitimo");
+  pill(`${count("bajo")} riesgo bajo`);
 }
 
 function renderDiff(diff) {
@@ -276,18 +290,26 @@ function renderEvidence(evidence) {
   return list;
 }
 
-function renderFollow(steps) {
-  const list = el("ul", "follow");
-  list.setAttribute("aria-live", "polite");
-  for (const step of steps) {
-    const [title, tone] = FOLLOW_STAGE[step.stage] || [step.stage, ""];
-    const row = el("li", tone);
-    const text = el("span");
-    text.append(el("span", "stage", `${title}. `), step.message || "");
-    row.append(el("span", "dot"), text);
-    list.append(row);
+// The follow list is created once per card and updated in place: rebuilding it on every event
+// would drop the focus and the screen reader would not announce the new stage (aria-live).
+function syncFollow(card) {
+  if (!card.followList) {
+    card.followList = el("ul", "follow");
+    card.followList.setAttribute("aria-live", "polite");
+    card.followRows = new Map();
   }
-  return list;
+  for (const step of card.follow) {
+    const [title, tone] = FOLLOW_STAGE[step.stage] || [step.stage, ""];
+    let row = card.followRows.get(step.stage);
+    if (!row) {
+      row = { node: el("li", tone), text: el("span") };
+      row.node.append(el("span", "dot"), row.text);
+      card.followRows.set(step.stage, row);
+      card.followList.append(row.node);
+    }
+    row.text.replaceChildren(el("span", "stage", `${title}. `), step.message || "");
+  }
+  return card.followList;
 }
 
 function renderProposal(card) {
@@ -299,7 +321,7 @@ function renderProposal(card) {
   box.append(title, renderDiff(proposal.diff));
   if (card.pr) {
     // Only ever link to GitHub, whatever the server says.
-    if (card.pr.url.startsWith("https://github.com/")) {
+    if (String(card.pr.url ?? "").startsWith("https://github.com/")) {
       const link = el("a", "pr-link", `Ver PR #${card.pr.number} en GitHub`);
       link.href = card.pr.url;
       link.target = "_blank";
@@ -311,16 +333,29 @@ function renderProposal(card) {
   } else {
     const button = el("button", "btn", card.opening ? "Abriendo Pull Request…" : "Abrir Pull Request");
     button.type = "button";
-    button.disabled = card.opening;
+    button.disabled = card.opening || state.scanning;
     button.addEventListener("click", () => openPullRequest(card));
     box.append(button);
   }
   if (card.prError) box.append(el("p", "pr-error", card.prError));
-  if (card.follow.length) box.append(renderFollow(card.follow));
+  if (card.follow.length) box.append(syncFollow(card));
   return box;
 }
 
+// A card is rebuilt only when what it shows changes. The follow list is not part of that: it is
+// updated in place, so a follow event does not touch the card's button or link.
 function renderCard(card) {
+  const sig = JSON.stringify([card.proposal?.id, card.pr, card.prError, card.opening, state.scanning]);
+  if (card.node && card.sig === sig) {
+    if (card.follow.length) syncFollow(card);
+    return card.node;
+  }
+  card.sig = sig;
+  card.node = buildCard(card);
+  return card.node;
+}
+
+function buildCard(card) {
   const { finding } = card;
   const node = el("article", `card ${finding.risk}`);
   const head = el("div", "card-head");
@@ -340,7 +375,9 @@ function renderCard(card) {
   }
   if (finding.rule_note) {
     const note = el("p", "rule-note");
-    note.append(el("b", null, "Regla fija: "), finding.rule_note);
+    // The backend's note already starts with "Regla fija:"; add it only if it is missing.
+    const text = /^regla fija/i.test(finding.rule_note) ? finding.rule_note : `Regla fija: ${finding.rule_note}`;
+    note.append(el("b", null, text));
     node.append(note);
   }
   if (card.proposal) node.append(renderProposal(card));
@@ -359,7 +396,11 @@ function render() {
   renderCounts();
   const nodes = sortedCards().map(renderCard);
   if (state.scanned && state.cards.length === 0) nodes.push(renderCleanCard());
-  cardsBox.replaceChildren(...nodes);
+  // Only move a node that is out of place: replaceChildren would take the focus away from it.
+  nodes.forEach((node, i) => {
+    if (cardsBox.children[i] !== node) cardsBox.insertBefore(node, cardsBox.children[i] || null);
+  });
+  while (cardsBox.children.length > nodes.length) cardsBox.lastElementChild.remove();
   emptyNote.hidden = state.scanning || state.scanned || state.cards.length > 0;
   scanButton.disabled = state.scanning;
   scanButton.textContent = state.scanning ? "Escaneando…" : "Escanear ahora";
@@ -367,8 +408,8 @@ function render() {
 
 // -- linking findings and proposals ---------------------------------------------------------
 // fix_proposed can arrive before or after its finding. A finding is linked by proposal_id, or,
-// failing that, by address; a proposal belongs to one card only. By address, only a finding that
-// is to be moved into the code can take it, so a tag change on the same resource gets no diff.
+// failing that, by address; a proposal belongs to one card only. By address, only revertir and
+// pasar_al_codigo findings can take one, so a tag change on the same resource gets no diff.
 
 function linkProposals() {
   const taken = new Set(state.cards.filter((c) => c.proposal).map((c) => c.proposal.id));
@@ -376,7 +417,8 @@ function linkProposals() {
     if (card.proposal) continue;
     const { proposal_id: id, address, decision } = card.finding;
     let found = id ? state.proposalsById.get(id) : undefined;
-    if (!found && !id && decision === "pasar_al_codigo") {
+    // The model may record the finding before it calls propose_fix: fall back to the address.
+    if (!found && !id && (decision === "pasar_al_codigo" || decision === "revertir")) {
       found = [...state.proposalsById.values()].reverse().find((p) => p.address === address && !taken.has(p.id));
     }
     if (found && !taken.has(found.id)) {
@@ -501,13 +543,16 @@ async function openPullRequest(card) {
       method: "POST",
     });
     if (!response.ok) {
-      card.prError = await problem(response); // shown in the card; the button can be tried again
+      const message = await problem(response); // shown in the card; the button can be tried again
+      if (state.cards.includes(card)) card.prError = message;
       return;
     }
-    card.pr = await response.json();
+    const pr = await response.json();
+    if (!state.cards.includes(card)) return; // a new scan replaced this report meanwhile
+    card.pr = pr;
     followPullRequest(card);
   } catch {
-    card.prError = SERVER_DOWN;
+    if (state.cards.includes(card)) card.prError = SERVER_DOWN;
   } finally {
     card.opening = false;
     render();
@@ -533,7 +578,12 @@ function followPullRequest(card) {
     card.source = null;
   };
   source.addEventListener("follow", (event) => {
-    const update = JSON.parse(event.data);
+    let update;
+    try {
+      update = JSON.parse(event.data);
+    } catch {
+      return;
+    }
     addFollowStage(card, update.stage, update.message);
     if (update.done) stop();
     render();
@@ -546,73 +596,135 @@ function followPullRequest(card) {
   };
 }
 
-// -- demo mode (?demo=1): the mockup's three cards, no backend ------------------------------
+
+// -- demo mode (?demo=1): the three cases of the design (spec 3.1), no backend --------------
 
 const DEMO = new URLSearchParams(location.search).get("demo") === "1";
 const DEMO_PACE_MS = 450;
 
+const SG_FILE = "guardrails/no-ssh-from-internet.yaml";
+const SG_DIFF = [
+  "--- /dev/null",
+  `+++ b/${SG_FILE}`,
+  "@@ -0,0 +1,5 @@",
+  "+id: no-ssh-from-internet",
+  "+kind: deny_security_group_ingress",
+  "+ports: [22]",
+  '+cidrs: ["0.0.0.0/0", "::/0"]',
+  "+message: No se permite abrir el puerto 22 (SSH) a todo Internet. Usa una IP concreta o un bastión.",
+  "",
+].join("\n");
+
+const S3_DIFF = [
+  "--- a/envs/demo/s3.tf",
+  "+++ b/envs/demo/s3.tf",
+  "@@ -12,5 +12,5 @@",
+  ' resource "aws_s3_bucket_versioning" "datos" {',
+  "   bucket = aws_s3_bucket.datos.id",
+  "   versioning_configuration {",
+  '-    status = "Suspended"',
+  '+    status = "Enabled"',
+  "   }",
+  "",
+].join("\n");
+
+const demoStep = (index, title, summary) => [
+  ["step_started", { index, title }],
+  ["step_finished", { index, title, ok: true, summary }],
+];
+
 const DEMO_EVENTS = [
-  ["step_started", { index: 1, title: "Comprobar drift" }],
-  ["step_finished", { index: 1, title: "Comprobar drift", ok: true, summary: "3 recursos con diferencias" }],
-  ["step_started", { index: 2, title: "Buscar en CloudTrail (grupo de seguridad)" }],
-  ["step_finished", { index: 2, title: "Buscar en CloudTrail (grupo de seguridad)", ok: true, summary: "demo-user, 10:42, AuthorizeSecurityGroupIngress" }],
-  ["step_started", { index: 3, title: "Ver a qué está conectado" }],
-  ["step_finished", { index: 3, title: "Ver a qué está conectado", ok: true, summary: "0 máquinas" }],
-  ["step_started", { index: 4, title: "Buscar en CloudTrail (bucket)" }],
-  ["step_finished", { index: 4, title: "Buscar en CloudTrail (bucket)", ok: true, summary: "DeleteObject + versionado, javier, 09:15" }],
-  ["step_started", { index: 5, title: "Leer código s3.tf" }],
-  ["step_finished", { index: 5, title: "Leer código s3.tf", ok: true, summary: "aws_s3_bucket.datos sin versionado" }],
+  ...demoStep(1, "Comprobar drift", "3 diferencias en 2 recursos"),
+  ...demoStep(2, "Buscar en CloudTrail", "AuthorizeSecurityGroupIngress, demo-user, 10:42"),
+  ...demoStep(3, "Ver a qué está conectado", "sg-0a1b2c3d4e5f60718: 0 interfaces de red"),
+  ...demoStep(4, "Buscar en CloudTrail", "PutBucketVersioning y PutBucketTagging, ambos de javier"),
+  ...demoStep(5, "Buscar incidentes", "Issue #7 «Borrado accidental en el bucket datos», de javier, 09:12"),
+  ...demoStep(6, "Revisar historial de Git", "envs/demo/s3.tf: status = Suspended desde el primer commit"),
+  ...demoStep(7, "Proponer arreglo", `${SG_FILE} (fichero nuevo)`),
+  [
+    "fix_proposed",
+    {
+      id: "demo-sg",
+      address: "aws_security_group.web",
+      file_path: SG_FILE,
+      title: "Rechazar SSH abierto a Internet",
+      explanation: "Protección en la CI: ningún grupo de seguridad puede abrir el 22 a todo Internet.",
+      diff: SG_DIFF,
+      is_new_file: true,
+    },
+  ],
+  ...demoStep(8, "Registrar conclusión", "aws_security_group.web: riesgo alto, revertir"),
   [
     "finding",
     {
       address: "aws_security_group.web",
       attribute: "ingress",
-      before: "(sin regla SSH)",
-      after: "SSH (22) desde 0.0.0.0/0",
+      before: "(sin esta regla)",
+      after: "nueva regla TCP 22 desde 0.0.0.0/0",
       risk: "alto",
       decision: "revertir",
       explanation:
-        "Permite SSH (22) desde cualquier IP y el código no tiene esa regla. Está conectado a ninguna máquina: riesgo latente, aún sin exposición.",
+        "Alguien abrió SSH a todo Internet desde la consola y el código no tiene esa regla. El grupo no está conectado a ninguna máquina: riesgo latente, aún sin exposición. El siguiente apply la quita; la protección propuesta impide que se repita.",
       evidence: [
-        { tool: "CloudTrail", detail: "demo-user, desde la consola, 10:42: AuthorizeSecurityGroupIngress", ref: "AuthorizeSecurityGroupIngress" },
-        { tool: "Interfaces de red", detail: "El grupo no está conectado a ninguna máquina", ref: "0" },
+        {
+          tool: "get_resource_events",
+          detail: "AuthorizeSecurityGroupIngress por demo-user, desde la consola, 10:42 (evento 6f1c2e9a-3b7d-4c55-9a1e-0d2f8b7c1e44)",
+          ref: "6f1c2e9a-3b7d-4c55-9a1e-0d2f8b7c1e44",
+        },
+        {
+          tool: "get_security_group_usage",
+          detail: "El grupo no está conectado a ninguna interfaz de red",
+          ref: "sg-0a1b2c3d4e5f60718",
+        },
       ],
       verified: true,
-      rule_note: "Una regla SSH abierta a 0.0.0.0/0 siempre es riesgo alto y se revierte.",
+      rule_note: "Regla fija: puerto 22 abierto a 0.0.0.0/0",
+      proposal_id: "demo-sg",
     },
   ],
+  ...demoStep(9, "Proponer arreglo", "envs/demo/s3.tf: status Suspended → Enabled"),
+  [
+    "fix_proposed",
+    {
+      id: "demo-s3",
+      address: "aws_s3_bucket_versioning.datos",
+      file_path: "envs/demo/s3.tf",
+      title: "Versionado del bucket datos activado en el código",
+      explanation:
+        "Cambia status a Enabled para que el siguiente apply no deshaga el cambio. Fusiona este PR antes que cualquier otro: mientras no esté en el código, cualquier apply desharía el cambio.",
+      diff: S3_DIFF,
+      is_new_file: false,
+    },
+  ],
+  ...demoStep(10, "Registrar conclusión", "aws_s3_bucket_versioning.datos: legítimo, pasar al código"),
   [
     "finding",
     {
-      address: "aws_s3_bucket.datos",
-      attribute: "versioning",
-      before: "desactivado",
+      address: "aws_s3_bucket_versioning.datos",
+      attribute: "versioning_configuration.status",
+      before: "Suspended",
       after: "Enabled",
       risk: "legitimo",
       decision: "pasar_al_codigo",
       explanation:
-        "Versionado activado a mano, 3 minutos después de un DeleteObject. Parece una reacción razonable y un apply lo quitaría.",
+        "javier activó el versionado a mano justo después de abrir una Issue de incidente por un borrado accidental. Es un cambio de urgencia que conviene conservar. Fusiona este PR primero: cualquier apply anterior lo desharía.",
       evidence: [
-        { tool: "CloudTrail", detail: "javier, consola, 09:15, PutBucketVersioning", ref: "PutBucketVersioning" },
-        { tool: "CloudTrail", detail: "DeleteObject 3 min antes", ref: "DeleteObject" },
+        {
+          tool: "get_resource_events",
+          detail: "PutBucketVersioning por javier, desde la consola, 09:15",
+          ref: "PutBucketVersioning",
+        },
+        {
+          tool: "search_incidents",
+          detail: "Issue «Borrado accidental en el bucket datos», etiqueta incidente, abierta por javier a las 09:12",
+          ref: "7",
+        },
       ],
       verified: true,
-      proposal_id: "demo-1",
+      proposal_id: "demo-s3",
     },
   ],
-  [
-    "fix_proposed",
-    {
-      id: "demo-1",
-      address: "aws_s3_bucket.datos",
-      file_path: "envs/demo/s3.tf",
-      title: "Activar versionado en el bucket datos",
-      explanation: "Declara el versionado en el código para que un apply no lo quite.",
-      diff:
-        '+resource "aws_s3_bucket_versioning" "datos" {\n+  bucket = aws_s3_bucket.datos.id\n+  versioning_configuration { status = "Enabled" }\n+}\n',
-      is_new_file: false,
-    },
-  ],
+  ...demoStep(11, "Registrar conclusión", "aws_s3_bucket.datos: riesgo bajo, informar"),
   [
     "finding",
     {
@@ -622,8 +734,15 @@ const DEMO_EVENTS = [
       after: "equipo-b",
       risk: "bajo",
       decision: "informar",
-      explanation: "Etiqueta owner cambiada. Sin impacto en seguridad ni coste.",
-      evidence: [{ tool: "check_drift", detail: "Cambio de etiqueta", ref: "equipo-b" }],
+      explanation:
+        "Etiqueta owner cambiada a mano. Sin impacto en seguridad ni coste. No propongo cambios: el próximo apply devolverá la etiqueta a su valor del código (equipo-a).",
+      evidence: [
+        {
+          tool: "get_resource_events",
+          detail: "PutBucketTagging por javier, desde la consola, 09:20",
+          ref: "PutBucketTagging",
+        },
+      ],
       verified: true,
     },
   ],
@@ -632,40 +751,45 @@ const DEMO_EVENTS = [
     {
       count: 3,
       text:
-        "He encontrado **3 diferencias** entre el código y AWS.\n- **Riesgo alto:** `aws_security_group.web` permite SSH desde cualquier IP.\n- **Legítimo:** versionado de `aws_s3_bucket.datos` activado tras un borrado.\n- **Riesgo bajo:** etiqueta `owner` cambiada.",
+        "He encontrado **3 diferencias** entre el código y AWS.\n- **Riesgo alto:** `aws_security_group.web` tiene el puerto 22 abierto a Internet. Se revierte con el siguiente apply y propongo una protección en la CI.\n- **Legítimo:** el versionado de `aws_s3_bucket_versioning.datos` se activó por un incidente. **Fusiona primero este PR**, porque cualquier apply lo desharía.\n- **Riesgo bajo:** etiqueta `owner` de `aws_s3_bucket.datos`. Solo informo.",
       finished_at: null,
     },
   ],
 ];
 
-// The PR of the demo opens right after the scan, with its follow-up stages.
+// The PR of case 2 opens right after the scan; these are Task 13's messages, in its order.
+const DEMO_PR_NUMBER = 1;
 const DEMO_PR_EVENTS = [
-  ["waiting_merge", "Esperando a que alguien apruebe y fusione el PR."],
-  ["merged", "PR fusionado en main."],
-  ["applied", "El workflow de apply ha terminado bien."],
+  ["waiting_merge", `Esperando a que revises y fusiones el PR #${DEMO_PR_NUMBER} en GitHub.`],
+  ["merged", `PR #${DEMO_PR_NUMBER} fusionado. Esperando a que la CI ejecute terraform apply…`],
+  ["applied", "La CI ha aplicado el commit 3fa9c1e."],
+  ["resolved", "Resuelto. AWS vuelve a coincidir con el código en aws_s3_bucket_versioning.datos."],
 ];
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function playDemo(pace) {
   state.scanning = true;
-  resetReport();
-  render();
-  for (const [name, data] of DEMO_EVENTS) {
-    if (pace) await wait(pace);
-    onScanEvent(name, name === "scan_finished" ? { ...data, finished_at: new Date().toISOString() } : data);
-  }
-  const card = state.cards.find((c) => c.proposal);
-  if (card) {
-    card.pr = { number: 1, url: "https://github.com/JavierMolero12/sextant-infra/pull/1" };
-    for (const [stage, message] of DEMO_PR_EVENTS) {
-      if (pace) await wait(pace * 2);
-      addFollowStage(card, stage, message);
-      render();
+  try {
+    resetReport();
+    render();
+    for (const [name, data] of DEMO_EVENTS) {
+      if (pace) await wait(pace);
+      onScanEvent(name, name === "scan_finished" ? { ...data, finished_at: new Date().toISOString() } : data);
     }
+    const card = state.cards.find((c) => c.proposal && c.proposal.id === "demo-s3");
+    if (card) {
+      card.pr = { number: DEMO_PR_NUMBER, url: `https://github.com/JavierMolero12/sextant-infra/pull/${DEMO_PR_NUMBER}` };
+      for (const [stage, message] of DEMO_PR_EVENTS) {
+        if (pace) await wait(pace * 2);
+        addFollowStage(card, stage, message);
+        render();
+      }
+    }
+  } finally {
+    state.scanning = false;
+    render();
   }
-  state.scanning = false;
-  render();
 }
 
 // -- start ----------------------------------------------------------------------------------
@@ -675,7 +799,7 @@ setInterval(renderLastScan, TICK_MS);
 renderLastScan();
 render();
 if (DEMO) {
-  showInfo({ account_hint: "4821", region: "eu-west-1" });
+  showInfo({ account_hint: "4821", region: "eu-south-2" });
   playDemo(0); // painted at once, so the look can be reviewed; the button replays it step by step
 } else {
   loadInfo();
