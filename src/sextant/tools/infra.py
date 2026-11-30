@@ -65,7 +65,7 @@ def ensure_writable(path: str) -> str:
         or re.match(r"^[A-Za-z]:", clean)
         or any(part in ("", ".", "..") for part in parts)
         or not clean.startswith(WRITABLE_PREFIXES)
-        or not WRITABLE_FILE.match(clean)
+        or not WRITABLE_FILE.fullmatch(clean)
     )
     if refused:
         raise ValueError(
@@ -78,8 +78,10 @@ def ensure_writable(path: str) -> str:
 # -- redaction: the PR text goes to a public repo ---------------------------------------------
 
 _ARN = re.compile(r"arn:aws:(?:sts|iam)::[\w+=,.@/:-]*[\w+=@/-]")
-_ACCOUNT_ID = re.compile(r"(?<!\d)\d{12}(?!\d)")
+# Letters count as part of the token, so ids like ami-012345678901abcde are left alone.
+_ACCOUNT_ID = re.compile(r"(?<![0-9A-Za-z])\d{12}(?![0-9A-Za-z])")
 _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
+_PREFIX = re.compile(r"/(\d{1,2})(?!\d)")
 _OPEN_WORLD = "0.0.0.0"
 
 
@@ -87,19 +89,32 @@ def redact(text: str, keep_cidrs: bool = False) -> str:
     """Hide ARNs, 12-digit account ids and IPv4 addresses.
 
     0.0.0.0 stays (it is the open-to-the-world rule, not a person's address). With keep_cidrs,
-    an IP written as a CIDR block (10.0.0.0/16) stays too: in Terraform code that is config.
+    a network block (10.0.0.0/16) stays too: in Terraform code that is config. A /32 is one
+    host, usually a person's address, so it is hidden.
     """
 
     def ip(match: re.Match[str]) -> str:
         if match.group(0) == _OPEN_WORLD:
             return match.group(0)
-        if keep_cidrs and text[match.end() : match.end() + 1] == "/":
+        prefix = _PREFIX.match(text, match.end())
+        if keep_cidrs and prefix and int(prefix.group(1)) < 32:
             return match.group(0)
         return "<ip>"
 
     text = _ARN.sub("<arn>", text)
     text = _ACCOUNT_ID.sub("<account_id>", text)
     return _IPV4.sub(ip, text)
+
+
+def _redact_new_lines(new_content: str, current: str) -> str:
+    """Redact only the lines that are not already in the file: those are public on main already,
+    and rewriting them (a bucket name with the account id, say) would change the infrastructure.
+    """
+    public = {line.strip() for line in current.splitlines()}
+    lines = new_content.splitlines(keepends=True)
+    return "".join(
+        line if line.strip() in public else redact(line, keep_cidrs=True) for line in lines
+    )
 
 
 def _check_text(title: str, explanation: str) -> tuple[str, str]:
@@ -184,16 +199,16 @@ def propose_fix(
     title, explanation = _check_text(title, explanation)
     # Before the diff, so a person reviews exactly the text that will be posted publicly.
     title, explanation = redact(title), redact(explanation)
-    new_content = redact(new_content, keep_cidrs=True)
-    if path.endswith(".tf"):
-        new_content = fmt(new_content)
-    _check_yaml(path, new_content)
     try:
         # Check the repo is reachable first: a 404 from a bad token must not look like a new file.
         github.branch_head(base)
         existing = github.get_file_or_none(path)
     except GitHubError as exc:
         raise _github_problem(exc, f"leer {path} en {base}") from exc
+    new_content = _redact_new_lines(new_content, existing[0] if existing else "")
+    if path.endswith(".tf"):
+        new_content = fmt(new_content)
+    _check_yaml(path, new_content)
 
     if existing is None:
         current, blob_sha = "", None

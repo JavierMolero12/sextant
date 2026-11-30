@@ -441,6 +441,35 @@ def test_redaction_keeps_cidr_blocks_in_content_but_not_free_ips():
     assert "seen from <ip>" in result["new_content"]
 
 
+def test_redaction_leaves_ids_glued_to_letters_alone():
+    _, github = setup()
+    content = TF_FIXED + 'ami = "ami-012345678901abcde"\n'
+    result = propose(TF_PATH, content, github)
+    assert result["new_content"] == content
+
+
+def test_redaction_skips_lines_already_public_in_the_file():
+    fake, github = setup()
+    fake.branches["main"][TF_PATH] = TF_CURRENT + 'bucket = "datos-123456789012"\n'
+    content = TF_FIXED + 'bucket = "datos-123456789012"\n# new: 123456789012\n'
+    result = propose(TF_PATH, content, github)
+    assert 'bucket = "datos-123456789012"' in result["new_content"]
+    assert "# new: <account_id>" in result["new_content"]
+
+
+def test_redaction_hides_single_host_cidrs():
+    _, github = setup()
+    content = TF_FIXED + '# cidr_blocks = ["203.0.113.7/32", "10.0.0.0/16"]\n'
+    result = propose(TF_PATH, content, github)
+    assert "203.0.113.7" not in result["new_content"]
+    assert '"<ip>/32", "10.0.0.0/16"' in result["new_content"]
+
+
+def test_ensure_writable_refuses_trailing_newline():
+    with pytest.raises(ValueError, match="Solo puedo proponer cambios en"):
+        ensure_writable("envs/demo/x.tf\n")
+
+
 def test_normal_tf_content_is_unchanged_by_redaction():
     _, github = setup()
     content = (
