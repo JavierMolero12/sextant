@@ -3,10 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>sextant</title>
+  <title>sextant · informe de drift</title>
+  <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <h1>sextant</h1>
-  <p>El informe de drift llega en la siguiente tarea.</p>
+  <header class="bar">
+    <div class="brand">
+      <h1>sextant</h1>
+      <span class="meta" id="account">cuenta …</span>
+      <span class="meta" id="region"></span>
+    </div>
+    <div class="bar-right">
+      <span class="meta" id="last-scan">Último escaneo: aún no</span>
+      <button type="button" class="scan-button" id="scan-button">Escanear ahora</button>
+    </div>
+  </header>
+
+  <div class="alert" id="alert" role="alert" hidden></div>
+
+  <main class="layout">
+    <section class="report" aria-label="Informe de drift">
+      <div class="counts" id="counts" aria-live="polite"></div>
+      <div class="summary" id="summary" hidden>
+        <div class="label">Resumen del agente</div>
+        <div id="summary-text"></div>
+      </div>
+      <div class="cards" id="cards"></div>
+      <p class="empty" id="empty">Pulsa <b>Escanear ahora</b> para comparar AWS con el código.</p>
+    </section>
+
+    <aside class="steps" aria-label="Pasos del agente">
+      <div class="label">Pasos del agente</div>
+      <ol id="steps-list" aria-live="polite"></ol>
+      <p class="empty" id="steps-empty">Los pasos aparecerán aquí mientras el agente trabaja.</p>
+    </aside>
+  </main>
+
+  <script src="/static/app.js"></script>
 </body>
 </html>
