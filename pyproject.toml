@@ -11,7 +11,7 @@ requires-python = ">=3.13"
 dependencies = [
     "anthropic",
     "mcp",
-    "boto3",
+    "boto3[crt]",  # crt: needed to use profiles created with `aws login`
     "httpx",
     "fastapi",
     "uvicorn",
