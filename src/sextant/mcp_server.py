@@ -48,6 +48,14 @@ def guarded(call: Callable[[], Result]) -> Result:
         raise ToolError(f"Esta herramienta aún no está implementada: {exc}") from exc
     except (DriftCheckError, AwsUnavailable, GitHubError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
+    except OSError as exc:
+        # Typically a program (terraform, git) that is not installed or not on PATH.
+        program = exc.filename if isinstance(exc, FileNotFoundError) and exc.filename else None
+        if program:
+            raise ToolError(
+                f"No se encuentra el programa: {program}. ¿Está instalado y en el PATH?"
+            ) from exc
+        raise ToolError(f"No puedo ejecutar un programa o leer un fichero: {exc}") from exc
 
 
 def build_server(
@@ -91,11 +99,14 @@ def build_server(
     def get_resource_events(resource_id: str, hours: int | None = None) -> Result:
         """Recent changes (write events) to one AWS resource from CloudTrail: who changed it,
         when, and whether from the console or the CLI. Default window: the configured lookback."""
-        return guarded(
-            lambda: cloudtrail.get_resource_events(
-                resource_id, aws().cloudtrail, hours or settings.lookback_hours
-            )
-        )
+
+        def run() -> Result:
+            window = hours if hours is not None else settings.lookback_hours
+            if window < 1:
+                raise ValueError("El número de horas debe ser al menos 1")
+            return cloudtrail.get_resource_events(resource_id, aws().cloudtrail, window)
+
+        return guarded(run)
 
     @server.tool(title="Ver a qué está conectado", annotations=READ_ONLY)
     def get_security_group_usage(group_id: str) -> Result:
