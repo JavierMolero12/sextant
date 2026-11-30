@@ -100,3 +100,25 @@ def test_floor_never_lowers_and_ignores_missing_item():
 def test_unknown_risk_raises():
     with pytest.raises(ValueError):
         Risk("x")
+
+
+def test_protocol_is_case_insensitive_and_all_counts():
+    assert minimum_risk(sg_item([rule(22, protocol="TCP")])) is not None
+    assert minimum_risk(sg_item([rule(0, to_port=0, protocol=" All ")])) is not None
+
+
+def test_protocol_number_six_counts():
+    assert minimum_risk(sg_item([rule(22, protocol="6")])) is not None
+
+
+def test_range_below_22_has_no_floor():
+    assert minimum_risk(sg_item([rule(1, to_port=21)])) is None
+
+
+def test_rdp_ipv4_floor_is_alto():
+    risk, note = minimum_risk(sg_item([rule(3389)]))
+    assert risk == Risk.ALTO and note == "Regla fija: puerto 3389 abierto a 0.0.0.0/0"
+
+
+def test_infinite_port_does_not_crash():
+    assert minimum_risk(sg_item([rule(float("inf"))])) is None

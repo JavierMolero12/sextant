@@ -12,13 +12,13 @@ WORLD_CIDRS = ("0.0.0.0/0", "::/0")
 def _as_int(value: object) -> int | None:
     try:
         return int(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
 def _opens_port(rule: dict, port: int) -> bool:
-    protocol = str(rule.get("protocol"))
-    if protocol != "-1":
+    protocol = str(rule.get("protocol")).strip().lower()
+    if protocol not in ("-1", "all"):
         if protocol not in ("tcp", "6"):
             return False
         low, high = _as_int(rule.get("from_port")), _as_int(rule.get("to_port"))
@@ -57,7 +57,7 @@ def minimum_risk(item: DriftItem) -> tuple[Risk, str] | None:
 def apply_floor(finding: Finding, item: DriftItem | None) -> Finding:
     """Raise the finding to the rule's minimum risk; never lowers it."""
     floor = minimum_risk(item) if item is not None else None
-    if floor is None or floor[0] != Risk.ALTO or finding.risk == Risk.ALTO:
+    if floor is None or finding.risk == Risk.ALTO:
         return finding
     decision = (
         finding.decision if finding.decision == Decision.REVERTIR else Decision.REVISAR_A_MANO

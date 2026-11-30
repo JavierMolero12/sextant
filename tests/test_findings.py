@@ -87,3 +87,34 @@ def test_finding_to_dict_is_json_serializable():
     assert d["risk"] == "alto" and d["decision"] == "revertir"
     assert d["evidence"] == [{"tool": "check_drift", "detail": "d", "ref": "sg-0abc"}]
     json.dumps(d)
+
+
+def test_empty_evidence_is_unverified():
+    assert verify_evidence(make_finding([]), ["algo"]).verified is False
+
+
+def test_one_of_two_refs_unseen_is_unverified():
+    f = make_finding([Evidence("a", "d", "sg-0abc"), Evidence("b", "d", "sg-9999")])
+    assert verify_evidence(f, ["solo sg-0abc"]).verified is False
+
+
+def test_null_and_blank_ref_are_unverified():
+    for ref in (None, "   ", 5):
+        f = finding_from_tool(tool_args(evidence=[{"tool": "t", "detail": "d", "ref": ref}]))
+        assert f.evidence[0].ref == ""
+        assert verify_evidence(f, ["None 5 con espacios"]).verified is False
+
+
+def test_ref_is_stripped():
+    f = finding_from_tool(tool_args(evidence=[{"tool": " t ", "detail": "d", "ref": " sg-0abc "}]))
+    assert f.evidence[0].ref == "sg-0abc" and f.evidence[0].tool == "t"
+
+
+def test_non_list_evidence_raises_value_error():
+    with pytest.raises(ValueError, match="evidence"):
+        finding_from_tool(tool_args(evidence=5))
+
+
+def test_risk_and_decision_are_normalised():
+    f = finding_from_tool(tool_args(risk=" ALTO ", decision="Revertir"))
+    assert f.risk is Risk.ALTO and f.decision is Decision.REVERTIR

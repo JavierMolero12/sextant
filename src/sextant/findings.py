@@ -44,10 +44,14 @@ _REQUIRED = ("address", "attribute", "before", "after", "risk", "decision", "exp
 
 def _enum(cls: type[StrEnum], field: str, value: object) -> StrEnum:
     try:
-        return cls(value)
+        return cls(str(value).strip().lower())
     except ValueError:
         valid = ", ".join(m.value for m in cls)
         raise ValueError(f"Valor no valido para {field}: {value!r} (validos: {valid})") from None
+
+
+def _text(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 def finding_from_tool(data: dict) -> Finding:
@@ -55,15 +59,20 @@ def finding_from_tool(data: dict) -> Finding:
     missing = [k for k in _REQUIRED if k not in data]
     if missing:
         raise ValueError(f"Faltan campos obligatorios en la conclusion: {', '.join(missing)}")
+    raw_evidence = data.get("evidence")
+    if raw_evidence is None:
+        raw_evidence = []
+    if not isinstance(raw_evidence, list):
+        raise ValueError(f"El campo evidence debe ser una lista, no {raw_evidence!r}")  # noqa: TRY004
     evidence = []
-    for raw in data.get("evidence") or []:
+    for raw in raw_evidence:
         if not isinstance(raw, dict):
             raise ValueError(f"Prueba mal formada: {raw!r}")  # noqa: TRY004
         evidence.append(
             Evidence(
-                tool=str(raw.get("tool", "")),
-                detail=str(raw.get("detail", "")),
-                ref=str(raw.get("ref", "")),
+                tool=_text(raw.get("tool")),
+                detail=_text(raw.get("detail")),
+                ref=_text(raw.get("ref")),
             )
         )
     return Finding(
@@ -80,7 +89,9 @@ def finding_from_tool(data: dict) -> Finding:
 
 def verify_evidence(finding: Finding, seen: list[str]) -> Finding:
     """Mark the finding unverified unless every evidence ref appears in a tool result."""
-    ok = all(e.ref and any(e.ref in text for text in seen) for e in finding.evidence)
+    ok = bool(finding.evidence) and all(
+        e.ref and any(e.ref in text for text in seen) for e in finding.evidence
+    )
     return finding if ok else replace(finding, verified=False)
 
 
