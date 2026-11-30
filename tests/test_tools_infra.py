@@ -1,0 +1,269 @@
+import subprocess
+from datetime import UTC, datetime
+
+import pytest
+from github_fakes import REPO, FakeGitHub, git_blob_sha
+
+from sextant.github import GitHubClient
+from sextant.tools import infra
+from sextant.tools.infra import (
+    PR_FOOTER,
+    ensure_writable,
+    list_recent_commits,
+    open_pull_request,
+    propose_fix,
+    read_terraform_file,
+    terraform_fmt,
+)
+
+TF_PATH = "envs/demo/main.tf"
+TF_CURRENT = 'resource "aws_security_group" "web" {\n  name = "web"\n}\n'
+TF_FIXED = TF_CURRENT.replace('"web"\n', '"web-fixed"\n')
+GUARDRAIL_PATH = "guardrails/no-ssh.yaml"
+GUARDRAIL = (
+    "id: no-ssh-from-internet\n"
+    "kind: deny_security_group_ingress\n"
+    "ports: [22]\n"
+    "cidrs: [0.0.0.0/0]\n"
+    "message: SSH no debe estar abierto a Internet.\n"
+)
+TITLE = "Cerrar SSH al mundo"
+WHY = "El puerto 22 estaba abierto a 0.0.0.0/0."
+
+
+def fixed_clock() -> datetime:
+    return datetime(2026, 11, 30, 12, 0, 0, tzinfo=UTC)
+
+
+def no_fmt(text: str) -> str:
+    return text
+
+
+def setup() -> tuple[FakeGitHub, GitHubClient]:
+    fake = FakeGitHub({TF_PATH: TF_CURRENT, "envs/prod/main.tf": "x\n"})
+    return fake, GitHubClient(REPO, "token", transport=fake.transport())
+
+
+def propose(path, content, github, address="aws_security_group.web", fmt=no_fmt):
+    return propose_fix(address, path, content, TITLE, WHY, github, fmt)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "envs/prod/main.tf",
+        "bootstrap/main.tf",
+        "../envs/demo/main.tf",
+        "/envs/demo/x.tf",
+        "C:/envs/demo/x.tf",
+        "envs/demo/../../x",
+        "ci/check_guardrails.py",
+    ],
+)
+def test_ensure_writable_refuses(path):
+    with pytest.raises(ValueError, match="Solo puedo proponer cambios en"):
+        ensure_writable(path)
+
+
+def test_ensure_writable_accepts():
+    assert ensure_writable("envs/demo/main.tf") == "envs/demo/main.tf"
+    assert ensure_writable("guardrails\\no-ssh.yaml") == "guardrails/no-ssh.yaml"
+
+
+def test_read_terraform_file_and_commits():
+    fake, github = setup()
+    fake.add_commit("a1b2c3d" + "0" * 33, "feat: demo", {TF_PATH: "+x"}, "2026-11-30T10:00:00Z")
+    read = read_terraform_file(TF_PATH, github)
+    assert read["content"] == TF_CURRENT
+    assert read["path"] == TF_PATH
+    commits = list_recent_commits("envs/demo", github)
+    assert commits["commits"][0]["short_sha"] == "a1b2c3d"
+    assert "a1b2c3d" in commits["summary"]
+
+
+def test_propose_new_guardrail_file():
+    fake, github = setup()
+    result = propose(GUARDRAIL_PATH, GUARDRAIL, github, address="guardrails.no-ssh")
+    assert fake.writes() == []
+    assert all(r.method == "GET" for r in fake.requests)
+    assert result["base_blob_sha"] is None
+    assert result["is_new_file"] is True
+    assert result["address"] == "guardrails.no-ssh"
+    assert "+id: no-ssh-from-internet" in result["diff"]
+    assert result["diff"].startswith(f"--- /dev/null\n+++ b/{GUARDRAIL_PATH}\n")
+
+
+def test_propose_existing_file_has_blob_sha_and_diff():
+    fake, github = setup()
+    result = propose(TF_PATH, TF_FIXED, github)
+    assert fake.writes() == []
+    assert result["is_new_file"] is False
+    assert result["base_blob_sha"] == git_blob_sha(TF_CURRENT)
+    assert '-  name = "web"' in result["diff"]
+    assert '+  name = "web-fixed"' in result["diff"]
+    assert result["summary"] == f"Propuesta: cambiar {TF_PATH}"
+    assert set(result) == {
+        "address",
+        "file_path",
+        "new_content",
+        "title",
+        "explanation",
+        "diff",
+        "base_blob_sha",
+        "is_new_file",
+        "summary",
+    }
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["ports", "cidrs", "message", "id", "kind"],
+)
+def test_propose_invalid_guardrail_is_refused(missing):
+    _, github = setup()
+    lines = [line for line in GUARDRAIL.splitlines() if not line.startswith(f"{missing}:")]
+    with pytest.raises(ValueError, match=missing):
+        propose(GUARDRAIL_PATH, "\n".join(lines) + "\n", github)
+
+
+def test_propose_guardrail_wrong_kind_is_refused():
+    _, github = setup()
+    with pytest.raises(ValueError, match="kind"):
+        propose(GUARDRAIL_PATH, GUARDRAIL.replace("deny_security_group_ingress", "other"), github)
+
+
+def test_propose_broken_yaml_is_refused():
+    _, github = setup()
+    with pytest.raises(ValueError, match="no es YAML válido"):
+        propose(GUARDRAIL_PATH, "id: [unclosed\n", github)
+
+
+def test_propose_tf_is_formatted():
+    _, github = setup()
+    result = propose(TF_PATH, TF_FIXED, github, fmt=lambda text: text + "# formatted\n")
+    assert "# formatted" in result["new_content"]
+    assert "+# formatted" in result["diff"]
+
+
+def test_propose_tf_fmt_failure_is_a_value_error():
+    _, github = setup()
+
+    def broken(text: str) -> str:
+        raise ValueError("terraform fmt falló: Argument or block definition required")
+
+    with pytest.raises(ValueError, match="terraform fmt falló"):
+        propose(TF_PATH, TF_FIXED, github, fmt=broken)
+
+
+def test_propose_no_change_is_refused():
+    _, github = setup()
+    with pytest.raises(ValueError, match="La propuesta no cambia nada"):
+        propose(TF_PATH, TF_CURRENT, github)
+
+
+def test_propose_refuses_unwritable_path_without_requests():
+    fake, github = setup()
+    with pytest.raises(ValueError):
+        propose("envs/prod/main.tf", "x: 2\n", github)
+    assert fake.requests == []
+
+
+def test_open_pr_creates_new_file():
+    fake, github = setup()
+    result = open_pull_request(GUARDRAIL_PATH, GUARDRAIL, TITLE, WHY, None, github, now=fixed_clock)
+    branch = "sextant/fix-20261130-120000"
+    puts = [r for r in fake.writes() if r.method == "PUT"]
+    assert len(puts) == 1
+    assert fake.body(puts[0])["branch"] == branch
+    assert "sha" not in fake.body(puts[0])
+    pulls = [r for r in fake.writes() if r.url.path.endswith("/pulls")]
+    pr_body = fake.body(pulls[0])
+    assert pr_body["base"] == "main"
+    assert pr_body["head"] == branch
+    assert pr_body["body"] == WHY + PR_FOOTER
+    assert pr_body["body"].endswith("después, la CI ejecuta terraform apply.*")
+    assert GUARDRAIL_PATH not in fake.branches["main"]
+    assert fake.branches[branch][GUARDRAIL_PATH] == GUARDRAIL
+    assert result == {
+        "number": 7,
+        "url": f"https://github.com/{REPO}/pull/7",
+        "branch": branch,
+        "summary": "PR #7 abierto en sextant-infra",
+    }
+
+
+def test_open_pr_updates_existing_file():
+    fake, github = setup()
+    open_pull_request(
+        TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+    )
+    assert fake.branches["sextant/fix-20261130-120000"][TF_PATH] == TF_FIXED
+    assert fake.branches["main"][TF_PATH] == TF_CURRENT
+
+
+def test_open_pr_refuses_if_file_changed():
+    fake, github = setup()
+    stale = git_blob_sha(TF_CURRENT)
+    fake.branches["main"][TF_PATH] = TF_CURRENT + "# someone else\n"
+    with pytest.raises(ValueError, match="ha cambiado en main"):
+        open_pull_request(TF_PATH, TF_FIXED, TITLE, WHY, stale, github, now=fixed_clock)
+    assert fake.writes() == []
+
+
+def test_open_pr_refuses_if_new_file_now_exists():
+    fake, github = setup()
+    fake.branches["main"][GUARDRAIL_PATH] = GUARDRAIL
+    with pytest.raises(
+        ValueError,
+        match="El fichero ya existe en main desde la propuesta. Vuelve a escanear.",
+    ):
+        open_pull_request(GUARDRAIL_PATH, GUARDRAIL, TITLE, WHY, None, github, now=fixed_clock)
+    assert fake.writes() == []
+
+
+def test_open_pr_refuses_if_existing_file_was_deleted():
+    fake, github = setup()
+    stale = git_blob_sha(TF_CURRENT)
+    del fake.branches["main"][TF_PATH]
+    with pytest.raises(ValueError, match="ha cambiado en main"):
+        open_pull_request(TF_PATH, TF_FIXED, TITLE, WHY, stale, github, now=fixed_clock)
+    assert fake.writes() == []
+
+
+def test_open_pr_rejects_paths_outside_whitelist_before_any_request():
+    fake, github = setup()
+    with pytest.raises(ValueError):
+        open_pull_request("envs/prod/main.tf", "x: 2\n", TITLE, WHY, "sha", github)
+    assert fake.requests == []
+
+
+def test_terraform_fmt_pipes_text_through_terraform(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        seen["input"] = kwargs["input"]
+        return subprocess.CompletedProcess(cmd, 0, stdout="formatted\n", stderr="")
+
+    monkeypatch.setattr(infra.subprocess, "run", fake_run)
+    assert terraform_fmt("raw") == "formatted\n"
+    assert seen["cmd"] == ["terraform", "fmt", "-"]
+    assert seen["input"] == "raw"
+
+
+def test_terraform_fmt_failure_raises_value_error(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 2, stdout="", stderr="Error: bad block")
+
+    monkeypatch.setattr(infra.subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="Error: bad block"):
+        terraform_fmt("raw")
+
+
+def test_terraform_fmt_missing_binary_raises_value_error(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        raise FileNotFoundError("terraform")
+
+    monkeypatch.setattr(infra.subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="terraform"):
+        terraform_fmt("raw")

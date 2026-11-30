@@ -1,0 +1,197 @@
+"""Tools over sextant-infra: read Terraform files, propose a fix and open the PR."""
+
+import difflib
+import re
+import subprocess
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+import yaml
+
+from sextant.config import WRITABLE_PREFIXES
+from sextant.github import GitHubClient, GitHubError
+
+MAX_TITLE = 100
+GUARDRAIL_KIND = "deny_security_group_ingress"
+GUARDRAIL_FIELDS = ("id", "kind", "ports", "cidrs", "message")
+PR_FOOTER = (
+    "\n\n---\n*Abierto por sextant después de que una persona pulsara «Abrir Pull Request». "
+    "No se aplica nada hasta que alguien revise y fusione este PR; "
+    "después, la CI ejecuta terraform apply.*"
+)
+
+
+def read_terraform_file(path: str, github: GitHubClient) -> dict:
+    content, _ = github.get_file(path)
+    lines = len(content.splitlines())
+    return {
+        "path": path,
+        "content": content,
+        "summary": f"Leído {path} ({lines} líneas)",
+    }
+
+
+def list_recent_commits(path: str, github: GitHubClient, limit: int = 5) -> dict:
+    commits = github.list_commits(path, limit=limit)
+    if commits:
+        last = commits[0]
+        summary = f"Último cambio: {last['short_sha']} «{last['message']}»"
+    else:
+        summary = f"Sin commits en {path}"
+    return {"path": path, "commits": commits, "summary": summary}
+
+
+# -- the fix: propose (no side effects) and open the PR (the only write) ---------------------
+
+
+def ensure_writable(path: str) -> str:
+    """Return the path in POSIX form if it is a file inside a writable folder, else refuse."""
+    clean = path.replace("\\", "/")
+    parts = clean.split("/")
+    refused = (
+        clean.startswith("/")
+        or re.match(r"^[A-Za-z]:", clean)
+        or any(part in ("", ".", "..") for part in parts)
+        or not clean.startswith(WRITABLE_PREFIXES)
+    )
+    if refused:
+        allowed = " o ".join(WRITABLE_PREFIXES)
+        raise ValueError(f"Solo puedo proponer cambios en {allowed} (ruta recibida: {path})")
+    return clean
+
+
+def _check_text(title: str, explanation: str) -> tuple[str, str]:
+    title, explanation = title.strip(), explanation.strip()
+    if not title or len(title) > MAX_TITLE:
+        raise ValueError(f"El título del arreglo debe tener entre 1 y {MAX_TITLE} caracteres.")
+    if not explanation:
+        raise ValueError("Falta la explicación del arreglo.")
+    return title, explanation
+
+
+def _check_yaml(path: str, content: str) -> None:
+    if not path.endswith((".yaml", ".yml")):
+        return
+    try:
+        docs = list(yaml.safe_load_all(content))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"El contenido propuesto no es YAML válido: {exc}") from exc
+    if not path.startswith("guardrails/"):
+        return
+    if len(docs) != 1 or not isinstance(docs[0], dict):
+        raise ValueError("Un guardrail debe ser un único documento YAML con campos.")
+    guardrail = docs[0]
+    missing = [f for f in GUARDRAIL_FIELDS if not guardrail.get(f)]
+    if missing:
+        raise ValueError(f"Al guardrail le faltan campos: {', '.join(missing)}.")
+    if guardrail["kind"] != GUARDRAIL_KIND:
+        raise ValueError(f"El campo kind del guardrail debe ser {GUARDRAIL_KIND}.")
+
+
+def terraform_fmt(text: str) -> str:
+    """Format Terraform text with `terraform fmt -` (stdin in, formatted text out)."""
+    try:
+        result = subprocess.run(
+            ["terraform", "fmt", "-"],
+            check=False,
+            input=text,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        raise ValueError(f"No puedo ejecutar terraform fmt: {exc}") from exc
+    if result.returncode != 0:
+        raise ValueError(f"terraform fmt falló: {result.stderr.strip()}")
+    return result.stdout
+
+
+def propose_fix(
+    address: str,
+    file_path: str,
+    new_content: str,
+    title: str,
+    explanation: str,
+    github: GitHubClient,
+    fmt: Callable[[str], str],
+) -> dict:
+    """Prepare a fix and its diff. Writes nothing: a person decides whether to open the PR.
+
+    Only the format is checked here; the CI runs the full Terraform validation.
+    """
+    path = ensure_writable(file_path)
+    title, explanation = _check_text(title, explanation)
+    if path.endswith(".tf"):
+        new_content = fmt(new_content)
+    _check_yaml(path, new_content)
+    try:
+        existing = github.get_file_or_none(path)
+    except GitHubError as exc:
+        raise ValueError(f"No puedo leer {path} en main: {exc}") from exc
+
+    if existing is None:
+        current, blob_sha = "", None
+        fromfile = "/dev/null"
+    else:
+        current, blob_sha = existing
+        fromfile = f"a/{path}"
+        if current.endswith("\n") and not new_content.endswith("\n"):
+            new_content += "\n"
+        if new_content == current:
+            raise ValueError("La propuesta no cambia nada: el contenido es igual al de main.")
+    diff = "".join(
+        difflib.unified_diff(
+            current.splitlines(keepends=True),
+            new_content.splitlines(keepends=True),
+            fromfile=fromfile,
+            tofile=f"b/{path}",
+        )
+    )
+    return {
+        "address": address,
+        "file_path": path,
+        "new_content": new_content,
+        "title": title,
+        "explanation": explanation,
+        "diff": diff,
+        "base_blob_sha": blob_sha,
+        "is_new_file": existing is None,
+        "summary": f"Propuesta: {'crear' if existing is None else 'cambiar'} {path}",
+    }
+
+
+def open_pull_request(
+    file_path: str,
+    new_content: str,
+    title: str,
+    explanation: str,
+    base_blob_sha: str | None,
+    github: GitHubClient,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    base: str = "main",
+) -> dict:
+    """Open a PR with exactly the proposed change: new branch, one commit, PR against main."""
+    path = ensure_writable(file_path)
+    title, explanation = _check_text(title, explanation)
+    _check_yaml(path, new_content)
+
+    head = github.branch_head(base)
+    existing = github.get_file_or_none(path, ref=head)
+    if base_blob_sha is None:
+        if existing is not None:
+            raise ValueError("El fichero ya existe en main desde la propuesta. Vuelve a escanear.")
+    elif existing is None or existing[1] != base_blob_sha:
+        raise ValueError(
+            "El fichero ha cambiado en main desde la propuesta. Vuelve a pedir el diagnóstico."
+        )
+
+    branch = f"sextant/fix-{now():%Y%m%d-%H%M%S}"
+    github.create_branch(branch, head)
+    github.put_file(path, new_content, title, branch, base_blob_sha)
+    pr = github.create_pull_request(title, explanation + PR_FOOTER, head=branch, base=base)
+    return {
+        "number": pr["number"],
+        "url": pr["url"],
+        "branch": branch,
+        "summary": f"PR #{pr['number']} abierto en sextant-infra",
+    }
