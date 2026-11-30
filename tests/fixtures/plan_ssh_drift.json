@@ -1,0 +1,91 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "resource_drift": [
+    {
+      "address": "aws_security_group.web",
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "web",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "arn": "arn:aws:ec2:eu-south-2:123456789012:security-group/sg-0abc123def4567890",
+          "description": "Web server access",
+          "egress": [],
+          "id": "sg-0abc123def4567890",
+          "ingress": [],
+          "name": "sextant-demo-web",
+          "owner_id": "123456789012",
+          "revoke_rules_on_delete": false,
+          "tags": {
+            "Name": "sextant-demo-web"
+          },
+          "tags_all": {
+            "Name": "sextant-demo-web"
+          },
+          "vpc_id": "vpc-0abc123def4567890"
+        },
+        "after": {
+          "arn": "arn:aws:ec2:eu-south-2:123456789012:security-group/sg-0abc123def4567890",
+          "description": "Web server access",
+          "egress": [],
+          "id": "sg-0abc123def4567890",
+          "ingress": [
+            {
+              "cidr_blocks": [
+                "0.0.0.0/0"
+              ],
+              "description": "SSH from anywhere",
+              "from_port": 22,
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "protocol": "tcp",
+              "security_groups": [],
+              "self": false,
+              "to_port": 22
+            }
+          ],
+          "name": "sextant-demo-web",
+          "owner_id": "123456789012",
+          "revoke_rules_on_delete": false,
+          "tags": {
+            "Name": "sextant-demo-web"
+          },
+          "tags_all": {
+            "Name": "sextant-demo-web"
+          },
+          "vpc_id": "vpc-0abc123def4567890"
+        },
+        "after_unknown": {},
+        "before_sensitive": {
+          "egress": [],
+          "ingress": [],
+          "tags": {},
+          "tags_all": {}
+        },
+        "after_sensitive": {
+          "egress": [],
+          "ingress": [
+            {
+              "cidr_blocks": [],
+              "description": false,
+              "from_port": false,
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "protocol": false,
+              "security_groups": [],
+              "self": false,
+              "to_port": false
+            }
+          ],
+          "tags": {},
+          "tags_all": {}
+        }
+      }
+    }
+  ]
+}
