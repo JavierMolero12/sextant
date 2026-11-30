@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from sextant.config import Settings
 from sextant import terraform
+from sextant.config import Settings
 from sextant.terraform import (
     DriftCheckError,
     drift_item_to_dict,
@@ -24,7 +24,12 @@ def plan_with(before: dict, after: dict | None, **extra) -> dict:
     change = {"actions": ["update"], "before": before, "after": after, **extra}
     return {
         "resource_drift": [
-            {"address": "aws_db_instance.db", "type": "aws_db_instance", "name": "db", "change": change}
+            {
+                "address": "aws_db_instance.db",
+                "type": "aws_db_instance",
+                "name": "db",
+                "change": change,
+            }
         ]
     }
 
@@ -99,7 +104,9 @@ def test_missing_resource_id_is_none():
 class FakeRunner:
     """Records commands and answers from a script keyed by terraform subcommand."""
 
-    def __init__(self, plan_code: int = 0,
+    def __init__(
+        self,
+        plan_code: int = 0,
         plan_stderr: str = "",
         show_stdout: str = "{}",
         init_code: int = 0,
@@ -151,7 +158,7 @@ def test_runs_pull_init_plan_show_with_readonly_profile():
     assert cmds[3][3:7] == ["-refresh-only", "-lock=false", "-input=false", "-detailed-exitcode"]
     plan_out = cmds[3][7]
     assert plan_out.startswith("-out=") and plan_out.endswith("drift.tfplan")
-    assert cmds[4] == ["terraform", "-chdir=envs/demo", "show", "-json", plan_out[len("-out="):]]
+    assert cmds[4] == ["terraform", "-chdir=envs/demo", "show", "-json", plan_out[len("-out=") :]]
     for _, cwd, env in runner.calls:
         assert cwd == Path("C:/infra")
         assert env["AWS_PROFILE"] == "sextant-readonly"

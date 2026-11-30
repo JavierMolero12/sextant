@@ -129,9 +129,9 @@ def parse_drift(plan: dict) -> list[DriftItem]:
                 old, new = before.get(key), after.get(key)
                 if old == new:
                     continue
-                hidden = _is_sensitive(_marker(change.get("before_sensitive"), key)) or _is_sensitive(
-                    _marker(change.get("after_sensitive"), key)
-                )
+                hidden = _is_sensitive(
+                    _marker(change.get("before_sensitive"), key)
+                ) or _is_sensitive(_marker(change.get("after_sensitive"), key))
                 if hidden:
                     old, new = HIDDEN, HIDDEN
                 changes.append(AttributeChange(attribute=key, before=old, after=new))
@@ -194,14 +194,23 @@ def run_drift_check(settings: Settings, runner: Runner = subprocess_runner) -> l
     if settings.tf_state_bucket:
         init.append(f"-backend-config=bucket={settings.tf_state_bucket}")
 
-    _run_checked(settings, runner, ["git", "-C", str(infra), "pull", "--ff-only"], infra, env, "git pull")
+    _run_checked(
+        settings, runner, ["git", "-C", str(infra), "pull", "--ff-only"], infra, env, "git pull"
+    )
     _run_checked(settings, runner, init, infra, env, "terraform init")
 
     with tempfile.TemporaryDirectory() as tmp:
         plan_file = str(Path(tmp) / "drift.tfplan")
         code, _, err = runner(
-            [*tf, "plan", "-refresh-only", "-lock=false", "-input=false", "-detailed-exitcode",
-             f"-out={plan_file}"],
+            [
+                *tf,
+                "plan",
+                "-refresh-only",
+                "-lock=false",
+                "-input=false",
+                "-detailed-exitcode",
+                f"-out={plan_file}",
+            ],
             infra,
             env,
         )
@@ -209,7 +218,9 @@ def run_drift_check(settings: Settings, runner: Runner = subprocess_runner) -> l
             return []
         if code != 2:
             raise _failure(settings, "terraform plan", err)
-        out = _run_checked(settings, runner, [*tf, "show", "-json", plan_file], infra, env, "terraform show")
+        out = _run_checked(
+            settings, runner, [*tf, "show", "-json", plan_file], infra, env, "terraform show"
+        )
     try:
         plan = json.loads(out)
     except json.JSONDecodeError as exc:

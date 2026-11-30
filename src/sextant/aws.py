@@ -38,9 +38,7 @@ def guard_aws[T](call: Callable[[], T]) -> T:
     except ProfileNotFound as exc:
         profile = getattr(exc, "kwargs", {}).get("profile")
         name = f" «{profile}»" if profile else ""
-        raise AwsUnavailable(
-            f"No encuentro el perfil de AWS{name}: revisa ~/.aws/config"
-        ) from exc
+        raise AwsUnavailable(f"No encuentro el perfil de AWS{name}: revisa ~/.aws/config") from exc
     except NoCredentialsError as exc:
         raise AwsUnavailable(
             "No hay credenciales de AWS: revisa el perfil en ~/.aws y que la sesión no haya caducado"

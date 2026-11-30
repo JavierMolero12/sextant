@@ -59,9 +59,7 @@ def _run(cloudtrail, responses):
 
 def test_events_are_parsed_newest_first(cloudtrail):
     older = _event("e1", "CreateSecurityGroup", NOW - timedelta(hours=5), user="ana")
-    newer = _event(
-        "e2", "AuthorizeSecurityGroupIngress", NOW - timedelta(minutes=30), console=True
-    )
+    newer = _event("e2", "AuthorizeSecurityGroupIngress", NOW - timedelta(minutes=30), console=True)
     result = _run(cloudtrail, [(_params(), {"Events": [older, newer]})])
 
     assert result["resource_id"] == SG
