@@ -15,7 +15,6 @@ from botocore.exceptions import (
 from sextant.config import Settings
 
 
-
 @dataclass(frozen=True)
 class AwsClients:
     ec2: Any
