@@ -70,7 +70,9 @@ async def watch_fix(
                 if "applied" not in reached:
                     runs = await asyncio.to_thread(get_runs, sha)
                     run = _apply_run(runs)
-                    if run and run["status"] == "completed":
+                    # A run cancelled by a newer one (concurrency: apply) is not the end: the
+                    # newer run applies this commit too, so keep polling until the timeout.
+                    if run and run["status"] == "completed" and run["conclusion"] != "cancelled":
                         if run["conclusion"] == "success":
                             reached.add("applied")
                             message = f"La CI ha aplicado el commit {sha[:7]}."

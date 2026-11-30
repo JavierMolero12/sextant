@@ -1,9 +1,11 @@
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from sextant.config import Settings
+from sextant import terraform
 from sextant.terraform import (
     DriftCheckError,
     drift_item_to_dict,
@@ -102,7 +104,9 @@ class FakeRunner:
         show_stdout: str = "{}",
         init_code: int = 0,
         init_stderr: str = "",
+        branch: str = "main",
     ):
+        self.branch = branch
         self.init_code = init_code
         self.init_stderr = init_stderr
         self.calls: list[tuple[list[str], Path, dict[str, str]]] = []
@@ -112,6 +116,8 @@ class FakeRunner:
 
     def __call__(self, cmd, cwd, env):
         self.calls.append((list(cmd), cwd, dict(env)))
+        if "rev-parse" in cmd:
+            return 0, self.branch + chr(10), ""
         if "init" in cmd:
             return self.init_code, "", self.init_stderr
         if "plan" in cmd:
@@ -136,15 +142,16 @@ def test_runs_pull_init_plan_show_with_readonly_profile():
     items = run_drift_check(make_settings(), runner)
     assert len(items) == 1
     cmds = [c[0] for c in runner.calls]
-    assert len(cmds) == 4
+    assert len(cmds) == 5
     infra = str(Path("C:/infra"))
-    assert cmds[0] == ["git", "-C", infra, "pull", "--ff-only"]
-    assert cmds[1] == ["terraform", "-chdir=envs/demo", "init", "-input=false"]
-    assert cmds[2][:3] == ["terraform", "-chdir=envs/demo", "plan"]
-    assert cmds[2][3:7] == ["-refresh-only", "-lock=false", "-input=false", "-detailed-exitcode"]
-    plan_out = cmds[2][7]
+    assert cmds[0] == ["git", "-C", infra, "rev-parse", "--abbrev-ref", "HEAD"]
+    assert cmds[1] == ["git", "-C", infra, "pull", "--ff-only"]
+    assert cmds[2] == ["terraform", "-chdir=envs/demo", "init", "-input=false"]
+    assert cmds[3][:3] == ["terraform", "-chdir=envs/demo", "plan"]
+    assert cmds[3][3:7] == ["-refresh-only", "-lock=false", "-input=false", "-detailed-exitcode"]
+    plan_out = cmds[3][7]
     assert plan_out.startswith("-out=") and plan_out.endswith("drift.tfplan")
-    assert cmds[3] == ["terraform", "-chdir=envs/demo", "show", "-json", plan_out[len("-out="):]]
+    assert cmds[4] == ["terraform", "-chdir=envs/demo", "show", "-json", plan_out[len("-out="):]]
     for _, cwd, env in runner.calls:
         assert cwd == Path("C:/infra")
         assert env["AWS_PROFILE"] == "sextant-readonly"
@@ -193,3 +200,84 @@ def test_invalid_show_json_is_spanish_error():
     runner = FakeRunner(plan_code=2, show_stdout="")
     with pytest.raises(DriftCheckError, match="JSON válido"):
         run_drift_check(make_settings(), runner)
+
+
+# -- S3: partial backend, S4: branch check -----------------------------------------------------
+
+
+def test_init_passes_the_state_bucket_when_configured():
+    runner = FakeRunner(plan_code=0)
+    run_drift_check(make_settings(tf_state_bucket="my-state-bucket"), runner)
+    [init] = [c[0] for c in runner.calls if "init" in c[0]]
+    assert init == [
+        "terraform",
+        "-chdir=envs/demo",
+        "init",
+        "-input=false",
+        "-backend-config=bucket=my-state-bucket",
+    ]
+
+
+def test_init_has_no_backend_config_without_a_bucket():
+    runner = FakeRunner(plan_code=0)
+    run_drift_check(make_settings(), runner)
+    [init] = [c[0] for c in runner.calls if "init" in c[0]]
+    assert not any(arg.startswith("-backend-config") for arg in init)
+
+
+def test_wrong_branch_is_refused_before_pull():
+    runner = FakeRunner(branch="feature-x")
+    with pytest.raises(DriftCheckError) as exc:
+        run_drift_check(make_settings(), runner)
+    message = str(exc.value)
+    assert "feature-x" in message and "main" in message and "INFRA_BRANCH" in message
+    assert not any("pull" in c[0] for c in runner.calls)
+
+
+def test_branch_follows_the_configured_infra_branch():
+    runner = FakeRunner(plan_code=0, branch="develop")
+    assert run_drift_check(make_settings(infra_branch="develop"), runner) == []
+
+
+# -- S2: the real runner ---------------------------------------------------------------------
+
+
+def test_subprocess_runner_is_isolated(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(cmd, 3, stdout="out", stderr="err")
+
+    for name in (
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "ANTHROPIC_API_KEY",
+        "GITHUB_TOKEN",
+    ):
+        monkeypatch.setenv(name, "secret")
+    monkeypatch.setenv("KEEP_ME", "yes")
+    monkeypatch.setattr(terraform.subprocess, "run", fake_run)
+
+    result = terraform.subprocess_runner(["x"], Path("."), {"AWS_PROFILE": "p"})
+
+    assert result == (3, "out", "err")
+    assert seen["stdin"] is subprocess.DEVNULL
+    assert seen["encoding"] == "utf-8"
+    assert seen["errors"] == "replace"
+    assert seen["timeout"] == terraform.COMMAND_TIMEOUT_SECONDS == 600
+    assert seen["env"]["AWS_PROFILE"] == "p"
+    assert seen["env"]["KEEP_ME"] == "yes"
+    assert len(terraform.SCRUBBED_ENV) == 5
+    for name in terraform.SCRUBBED_ENV:
+        assert name not in seen["env"]
+
+
+def test_subprocess_runner_timeout_is_a_spanish_drift_error(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(terraform.subprocess, "run", fake_run)
+    with pytest.raises(DriftCheckError, match="terraform plan.*10 minutos"):
+        terraform.subprocess_runner(["terraform", "plan"], Path("."), {})

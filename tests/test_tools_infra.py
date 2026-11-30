@@ -1,3 +1,4 @@
+import re
 import subprocess
 from datetime import UTC, datetime
 
@@ -7,6 +8,8 @@ from github_fakes import REPO, FakeGitHub, git_blob_sha
 from sextant.github import GitHubClient
 from sextant.tools import infra
 from sextant.tools.infra import (
+    FILE_CHANGED,
+    FILE_EXISTS,
     PR_FOOTER,
     ensure_writable,
     list_recent_commits,
@@ -33,6 +36,10 @@ WHY = "El puerto 22 estaba abierto a 0.0.0.0/0."
 
 def fixed_clock() -> datetime:
     return datetime(2026, 11, 30, 12, 0, 0, tzinfo=UTC)
+
+
+def fixed_token() -> str:
+    return "abc123"
 
 
 def no_fmt(text: str) -> str:
@@ -180,8 +187,8 @@ def test_propose_refuses_unwritable_path_without_requests():
 
 def test_open_pr_creates_new_file():
     fake, github = setup()
-    result = open_pull_request(GUARDRAIL_PATH, GUARDRAIL, TITLE, WHY, None, github, now=fixed_clock)
-    branch = "sextant/fix-20261130-120000"
+    result = open_pull_request(GUARDRAIL_PATH, GUARDRAIL, TITLE, WHY, None, github, now=fixed_clock, token=fixed_token)
+    branch = "sextant/fix-20261130-120000-abc123"
     puts = [r for r in fake.writes() if r.method == "PUT"]
     assert len(puts) == 1
     assert fake.body(puts[0])["branch"] == branch
@@ -205,9 +212,9 @@ def test_open_pr_creates_new_file():
 def test_open_pr_updates_existing_file():
     fake, github = setup()
     open_pull_request(
-        TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+        TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock, token=fixed_token
     )
-    assert fake.branches["sextant/fix-20261130-120000"][TF_PATH] == TF_FIXED
+    assert fake.branches["sextant/fix-20261130-120000-abc123"][TF_PATH] == TF_FIXED
     assert fake.branches["main"][TF_PATH] == TF_CURRENT
 
 
@@ -216,7 +223,7 @@ def test_open_pr_refuses_if_file_changed():
     stale = git_blob_sha(TF_CURRENT)
     fake.branches["main"][TF_PATH] = TF_CURRENT + "# someone else\n"
     with pytest.raises(ValueError, match="ha cambiado en main"):
-        open_pull_request(TF_PATH, TF_FIXED, TITLE, WHY, stale, github, now=fixed_clock)
+        open_pull_request(TF_PATH, TF_FIXED, TITLE, WHY, stale, github, now=fixed_clock, token=fixed_token)
     assert fake.writes() == []
 
 
@@ -227,7 +234,7 @@ def test_open_pr_refuses_if_new_file_now_exists():
         ValueError,
         match="El fichero ya existe en main desde la propuesta. Vuelve a escanear.",
     ):
-        open_pull_request(GUARDRAIL_PATH, GUARDRAIL, TITLE, WHY, None, github, now=fixed_clock)
+        open_pull_request(GUARDRAIL_PATH, GUARDRAIL, TITLE, WHY, None, github, now=fixed_clock, token=fixed_token)
     assert fake.writes() == []
 
 
@@ -236,7 +243,7 @@ def test_open_pr_refuses_if_existing_file_was_deleted():
     stale = git_blob_sha(TF_CURRENT)
     del fake.branches["main"][TF_PATH]
     with pytest.raises(ValueError, match="ha cambiado en main"):
-        open_pull_request(TF_PATH, TF_FIXED, TITLE, WHY, stale, github, now=fixed_clock)
+        open_pull_request(TF_PATH, TF_FIXED, TITLE, WHY, stale, github, now=fixed_clock, token=fixed_token)
     assert fake.writes() == []
 
 
@@ -283,7 +290,7 @@ def test_open_pr_branches_from_main_head_and_checks_file_at_that_ref():
     fake, github = setup()
     fake.heads["main"] = "e" * 40
     open_pull_request(
-        TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+        TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock, token=fixed_token
     )
     refs = [r for r in fake.writes() if r.url.path.endswith("/git/refs")]
     assert fake.body(refs[0])["sha"] == "e" * 40
@@ -296,9 +303,9 @@ def test_open_pr_deletes_branch_when_put_file_fails():
     fake.fail_on[("PUT", "/contents/")] = (500, "boom")
     with pytest.raises(ValueError, match="abrir el PR"):
         open_pull_request(
-            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock, token=fixed_token
         )
-    assert "sextant/fix-20261130-120000" not in fake.heads
+    assert "sextant/fix-20261130-120000-abc123" not in fake.heads
     assert any(r.method == "DELETE" for r in fake.requests)
 
 
@@ -307,9 +314,9 @@ def test_open_pr_deletes_branch_when_pull_request_fails():
     fake.fail_on[("POST", "/pulls")] = (422, "nope")
     with pytest.raises(ValueError, match="422"):
         open_pull_request(
-            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock, token=fixed_token
         )
-    assert "sextant/fix-20261130-120000" not in fake.heads
+    assert "sextant/fix-20261130-120000-abc123" not in fake.heads
 
 
 def test_open_pr_surfaces_original_error_if_cleanup_fails():
@@ -318,7 +325,7 @@ def test_open_pr_surfaces_original_error_if_cleanup_fails():
     fake.fail_on[("DELETE", "/git/refs/")] = (500, "cleanup boom")
     with pytest.raises(ValueError, match="boom") as err:
         open_pull_request(
-            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock, token=fixed_token
         )
     assert "cleanup" not in str(err.value)
 
@@ -328,7 +335,7 @@ def test_open_pr_wraps_auth_errors_as_token_problem():
     fake.fail_with = (401, "Bad credentials")
     with pytest.raises(ValueError, match="token o sus permisos"):
         open_pull_request(
-            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+            TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock, token=fixed_token
         )
     assert fake.writes() == []
 
@@ -393,3 +400,83 @@ def test_normal_tf_content_is_unchanged_by_redaction():
     result = propose(TF_PATH, content, github)
     assert result["new_content"] == content
     assert result["title"] == TITLE and result["explanation"] == WHY
+
+
+# -- the configured branch, unique PR branches, the "Vuelve a escanear" wording ----------------
+
+
+def test_propose_uses_the_configured_base_branch():
+    fake, github = setup()
+    fake.branches["develop"] = {TF_PATH: TF_CURRENT}
+    fake.heads["develop"] = "d" * 40
+    result = propose_fix("a.b", TF_PATH, TF_FIXED, TITLE, WHY, github, no_fmt, base="develop")
+    assert result["is_new_file"] is False
+    refs = [r.url.path for r in fake.requests if "/git/ref/heads/" in r.url.path]
+    assert refs == [f"/repos/{REPO}/git/ref/heads/develop"]
+
+
+def test_propose_wraps_a_missing_base_branch_with_its_name():
+    _, github = setup()
+    with pytest.raises(ValueError, match="en nope"):
+        propose_fix("a.b", TF_PATH, TF_FIXED, TITLE, WHY, github, no_fmt, base="nope")
+
+
+def test_two_prs_in_the_same_second_get_different_branches():
+    fake, github = setup()
+    sha = git_blob_sha(TF_CURRENT)
+    tokens = iter(["aaaaaa", "bbbbbb"])
+    for _ in range(2):
+        open_pull_request(
+            TF_PATH, TF_FIXED, TITLE, WHY, sha, github, now=fixed_clock, token=lambda: next(tokens)
+        )
+    assert "sextant/fix-20261130-120000-aaaaaa" in fake.heads
+    assert "sextant/fix-20261130-120000-bbbbbb" in fake.heads
+
+
+def test_default_branch_suffix_is_random():
+    fake, github = setup()
+    result = open_pull_request(
+        TF_PATH, TF_FIXED, TITLE, WHY, git_blob_sha(TF_CURRENT), github, now=fixed_clock
+    )
+    assert re.fullmatch(r"sextant/fix-20261130-120000-[0-9a-f]{6}", result["branch"])
+
+
+def test_stale_messages_say_vuelve_a_escanear():
+    assert FILE_CHANGED.endswith("Vuelve a escanear.")
+    assert FILE_EXISTS.endswith("Vuelve a escanear.")
+    fake, github = setup()
+    stale = git_blob_sha(TF_CURRENT)
+    fake.branches["main"][TF_PATH] = TF_CURRENT + "# someone else\n"
+    with pytest.raises(ValueError) as err:
+        open_pull_request(TF_PATH, TF_FIXED, TITLE, WHY, stale, github, now=fixed_clock)
+    assert str(err.value) == FILE_CHANGED
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("ports", "[22, ssh]"),
+        ("ports", "[22.5]"),
+        ("ports", "[-1]"),
+        ("ports", "[70000]"),
+        ("ports", "22"),
+        ("ports", "[true]"),
+        ("cidrs", "[10]"),
+        ("cidrs", "0.0.0.0/0"),
+        ("cidrs", "[[a]]"),
+    ],
+)
+def test_guardrail_ports_and_cidrs_are_validated(field, value):
+    _, github = setup()
+    lines = [
+        f"{field}: {value}" if line.startswith(f"{field}:") else line
+        for line in GUARDRAIL.splitlines()
+    ]
+    with pytest.raises(ValueError, match=field):
+        propose(GUARDRAIL_PATH, "\n".join(lines) + "\n", github)
+
+
+def test_guardrail_with_valid_ports_and_cidrs_passes():
+    _, github = setup()
+    content = GUARDRAIL.replace("[22]", "[0, 22, 65535]").replace("[0.0.0.0/0]", '["0.0.0.0/0", "::/0"]')
+    assert propose(GUARDRAIL_PATH, content, github)["is_new_file"] is True

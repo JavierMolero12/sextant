@@ -2,6 +2,7 @@
 
 import difflib
 import re
+import secrets
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -14,6 +15,10 @@ from sextant.github import GitHubClient, GitHubError
 MAX_TITLE = 100
 GUARDRAIL_KIND = "deny_security_group_ingress"
 GUARDRAIL_FIELDS = ("id", "kind", "ports", "cidrs", "message")
+MAX_PORT = 65535
+# The message of a stale proposal must say "Vuelve a escanear": the web maps it to a 409.
+FILE_CHANGED = "El fichero ha cambiado en main desde la propuesta. Vuelve a escanear."
+FILE_EXISTS = "El fichero ya existe en main desde la propuesta. Vuelve a escanear."
 PR_FOOTER = (
     "\n\n---\n*Abierto por sextant después de que una persona pulsara «Abrir Pull Request». "
     "No se aplica nada hasta que alguien revise y fusione este PR; "
@@ -123,6 +128,15 @@ def _check_yaml(path: str, content: str) -> None:
         raise ValueError(f"Al guardrail le faltan campos: {', '.join(missing)}.")
     if guardrail["kind"] != GUARDRAIL_KIND:
         raise ValueError(f"El campo kind del guardrail debe ser {GUARDRAIL_KIND}.")
+    ports, cidrs = guardrail["ports"], guardrail["cidrs"]
+    if not isinstance(ports, list) or not all(
+        isinstance(p, int) and not isinstance(p, bool) and 0 <= p <= MAX_PORT for p in ports
+    ):
+        raise ValueError(
+            f"El campo ports del guardrail debe ser una lista de números enteros entre 0 y {MAX_PORT}."
+        )
+    if not isinstance(cidrs, list) or not all(isinstance(c, str) and c.strip() for c in cidrs):
+        raise ValueError("El campo cidrs del guardrail debe ser una lista de textos (CIDR).")
 
 
 def _github_problem(exc: GitHubError, doing: str) -> ValueError:
@@ -160,6 +174,7 @@ def propose_fix(
     explanation: str,
     github: GitHubClient,
     fmt: Callable[[str], str],
+    base: str = "main",
 ) -> dict:
     """Prepare a fix and its diff. Writes nothing: a person decides whether to open the PR.
 
@@ -175,10 +190,10 @@ def propose_fix(
     _check_yaml(path, new_content)
     try:
         # Check the repo is reachable first: a 404 from a bad token must not look like a new file.
-        github.branch_head("main")
+        github.branch_head(base)
         existing = github.get_file_or_none(path)
     except GitHubError as exc:
-        raise _github_problem(exc, f"leer {path} en main") from exc
+        raise _github_problem(exc, f"leer {path} en {base}") from exc
 
     if existing is None:
         current, blob_sha = "", None
@@ -189,7 +204,7 @@ def propose_fix(
         if current.endswith("\n") and not new_content.endswith("\n"):
             new_content += "\n"
         if new_content == current:
-            raise ValueError("La propuesta no cambia nada: el contenido es igual al de main.")
+            raise ValueError(f"La propuesta no cambia nada: el contenido es igual al de {base}.")
     diff = "".join(
         difflib.unified_diff(
             current.splitlines(keepends=True),
@@ -220,6 +235,7 @@ def open_pull_request(
     github: GitHubClient,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     base: str = "main",
+    token: Callable[[], str] = lambda: secrets.token_hex(3),
 ) -> dict:
     """Open a PR with exactly the proposed change: new branch, one commit, PR against main."""
     path = ensure_writable(file_path)
@@ -233,13 +249,11 @@ def open_pull_request(
         raise _github_problem(exc, f"leer {path} en {base}") from exc
     if base_blob_sha is None:
         if existing is not None:
-            raise ValueError("El fichero ya existe en main desde la propuesta. Vuelve a escanear.")
+            raise ValueError(FILE_EXISTS)
     elif existing is None or existing[1] != base_blob_sha:
-        raise ValueError(
-            "El fichero ha cambiado en main desde la propuesta. Vuelve a pedir el diagnóstico."
-        )
+        raise ValueError(FILE_CHANGED)
 
-    branch = f"sextant/fix-{now():%Y%m%d-%H%M%S}"
+    branch = f"sextant/fix-{now():%Y%m%d-%H%M%S}-{token()}"
     try:
         github.create_branch(branch, head)
     except GitHubError as exc:

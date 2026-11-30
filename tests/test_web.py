@@ -5,6 +5,7 @@ import json
 from contextlib import asynccontextmanager, nullcontext
 
 import httpx
+import pytest
 from llm_fakes import ScriptedLLM, reply, text
 from test_agent import (
     EVENTS,
@@ -19,6 +20,7 @@ from toolbox_fakes import FakeToolBox
 
 from sextant.config import load_settings
 from sextant.toolbox import ToolOutcome
+from sextant.tools.infra import FILE_CHANGED, FILE_EXISTS
 from sextant.web.app import FollowDeps, create_app
 
 KEYS = {"ANTHROPIC_API_KEY": "sk-ant-test", "GITHUB_TOKEN": "github_pat_test"}
@@ -307,12 +309,10 @@ async def test_double_click_opens_one_pr():
     assert opened(toolbox) == 1
 
 
-async def test_a_stale_file_is_409_with_the_tool_message_and_can_be_retried():
-    stale = ToolOutcome(
-        ok=False,
-        data=None,
-        text="El fichero ya existe en main desde la propuesta. Vuelve a escanear.",
-    )
+@pytest.mark.parametrize("message", [FILE_EXISTS, FILE_CHANGED])
+async def test_a_stale_file_is_409_with_the_tool_message_and_can_be_retried(message):
+    # The messages come from the real tool, so a rewording there cannot silently become a 502.
+    stale = ToolOutcome(ok=False, data=None, text=message)
     toolbox = scan_toolbox(open_pull_request=stale)
     async with served(make_app(toolbox, ScriptedLLM(*scan_script()))) as client:
         fix_id = await _proposal_id(client)

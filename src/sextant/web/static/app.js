@@ -620,8 +620,8 @@ const SG_DIFF = [
 ].join("\n");
 
 const S3_DIFF = [
-  "--- a/envs/demo/s3.tf",
-  "+++ b/envs/demo/s3.tf",
+  "--- a/envs/demo/main.tf",
+  "+++ b/envs/demo/main.tf",
   "@@ -12,5 +12,5 @@",
   ' resource "aws_s3_bucket_versioning" "datos" {',
   "   bucket = aws_s3_bucket.datos.id",
@@ -643,7 +643,7 @@ const DEMO_EVENTS = [
   ...demoStep(3, "Ver a qué está conectado", "sg-0a1b2c3d4e5f60718: 0 interfaces de red"),
   ...demoStep(4, "Buscar en CloudTrail", "PutBucketVersioning y PutBucketTagging, ambos de javier"),
   ...demoStep(5, "Buscar incidentes", "Issue #7 «Borrado accidental en el bucket datos», de javier, 09:12"),
-  ...demoStep(6, "Revisar historial de Git", "envs/demo/s3.tf: status = Suspended desde el primer commit"),
+  ...demoStep(6, "Revisar historial de Git", "envs/demo/main.tf: status = Suspended desde el primer commit"),
   ...demoStep(7, "Proponer arreglo", `${SG_FILE} (fichero nuevo)`),
   [
     "fix_proposed",
@@ -686,13 +686,13 @@ const DEMO_EVENTS = [
       proposal_id: "demo-sg",
     },
   ],
-  ...demoStep(9, "Proponer arreglo", "envs/demo/s3.tf: status Suspended → Enabled"),
+  ...demoStep(9, "Proponer arreglo", "envs/demo/main.tf: status Suspended → Enabled"),
   [
     "fix_proposed",
     {
       id: "demo-s3",
       address: "aws_s3_bucket_versioning.datos",
-      file_path: "envs/demo/s3.tf",
+      file_path: "envs/demo/main.tf",
       title: "Versionado del bucket datos activado en el código",
       explanation:
         "Cambia status a Enabled para que el siguiente apply no deshaga el cambio. Fusiona este PR antes que cualquier otro: mientras no esté en el código, cualquier apply desharía el cambio.",

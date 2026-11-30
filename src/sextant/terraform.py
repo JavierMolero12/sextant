@@ -19,6 +19,17 @@ AUTH_MARKERS = (
     "failed to get shared config profile",
 )
 
+COMMAND_TIMEOUT_SECONDS = 600
+# Never handed to the child processes: Terraform's Go SDK prefers static AWS keys over
+# AWS_PROFILE (the agent must stay on its read-only profile), and git/terraform need no more.
+SCRUBBED_ENV = (
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "ANTHROPIC_API_KEY",
+    "GITHUB_TOKEN",
+)
+
 # (command, working directory, extra environment) -> (exit code, stdout, stderr)
 Runner = Callable[[list[str], Path, Mapping[str, str]], tuple[int, str, str]]
 
@@ -45,10 +56,32 @@ class DriftCheckError(Exception):
 
 
 def subprocess_runner(cmd: list[str], cwd: Path, env: Mapping[str, str]) -> tuple[int, str, str]:
-    """Real runner: runs `cmd` in `cwd` with `env` merged over the current environment."""
-    result = subprocess.run(
-        cmd, cwd=cwd, env={**os.environ, **env}, capture_output=True, text=True, check=False
-    )
+    """Real runner: runs `cmd` in `cwd` with `env` merged over the current environment.
+
+    No stdin (the MCP server's stdin is its JSON-RPC pipe), a time limit, UTF-8 output and
+    none of the secrets in SCRUBBED_ENV.
+    """
+    child_env = {k: v for k, v in {**os.environ, **env}.items() if k not in SCRUBBED_ENV}
+    try:
+        result = subprocess.run(
+            cmd,
+            cwd=cwd,
+            env=child_env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=COMMAND_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        what = " ".join(cmd[:3])
+        minutes = COMMAND_TIMEOUT_SECONDS // 60
+        raise DriftCheckError(
+            f"«{what}» ha tardado más de {minutes} minutos y lo he cancelado. "
+            "Revisa la red, la sesión de AWS y el bloqueo del estado."
+        ) from exc
     return result.returncode, result.stdout, result.stderr
 
 
@@ -143,8 +176,26 @@ def run_drift_check(settings: Settings, runner: Runner = subprocess_runner) -> l
     env = {"AWS_PROFILE": settings.aws_profile, "AWS_REGION": settings.aws_region}
     tf = ["terraform", f"-chdir={DEMO_DIR}"]
 
+    branch = _run_checked(
+        settings,
+        runner,
+        ["git", "-C", str(infra), "rev-parse", "--abbrev-ref", "HEAD"],
+        infra,
+        env,
+        "git rev-parse",
+    ).strip()
+    if branch != settings.infra_branch:
+        raise DriftCheckError(
+            f"INFRA_DIR está en la rama «{branch}» y sextant compara con «{settings.infra_branch}». "
+            f"Ejecuta `git switch {settings.infra_branch}` en esa carpeta "
+            "(o cambia INFRA_BRANCH en .env)."
+        )
+    init = [*tf, "init", "-input=false"]
+    if settings.tf_state_bucket:
+        init.append(f"-backend-config=bucket={settings.tf_state_bucket}")
+
     _run_checked(settings, runner, ["git", "-C", str(infra), "pull", "--ff-only"], infra, env, "git pull")
-    _run_checked(settings, runner, [*tf, "init", "-input=false"], infra, env, "terraform init")
+    _run_checked(settings, runner, init, infra, env, "terraform init")
 
     with tempfile.TemporaryDirectory() as tmp:
         plan_file = str(Path(tmp) / "drift.tfplan")

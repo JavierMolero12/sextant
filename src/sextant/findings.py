@@ -48,7 +48,7 @@ def _enum(cls: type[StrEnum], field: str, value: object) -> StrEnum:
         return cls(str(value).strip().lower())
     except ValueError:
         valid = ", ".join(m.value for m in cls)
-        raise ValueError(f"Valor no valido para {field}: {value!r} (validos: {valid})") from None
+        raise ValueError(f"Valor no válido para {field}: {value!r} (válidos: {valid})") from None
 
 
 def _text(value: object) -> str:
@@ -59,7 +59,7 @@ def finding_from_tool(data: dict) -> Finding:
     """Build a Finding from the arguments of the `record_finding` tool."""
     missing = [k for k in _REQUIRED if k not in data]
     if missing:
-        raise ValueError(f"Faltan campos obligatorios en la conclusion: {', '.join(missing)}")
+        raise ValueError(f"Faltan campos obligatorios en la conclusión: {', '.join(missing)}")
     raw_evidence = data.get("evidence")
     if raw_evidence is None:
         raw_evidence = []

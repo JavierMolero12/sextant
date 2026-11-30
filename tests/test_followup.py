@@ -183,3 +183,24 @@ async def test_timeout_without_error_has_no_last_error_part():
 
     assert [u.stage for u in updates] == ["waiting_merge", "timeout"]
     assert "Último error" not in updates[-1].message
+
+
+async def test_cancelled_apply_is_not_final_a_newer_run_applies_the_commit():
+    superseded = {**run(conclusion="cancelled", url="https://gh/run/1"), "id": 1}
+    newer = {**run(), "id": 2}
+    updates, _ = await watch(
+        phases(MERGED),
+        phases([superseded], [superseded, newer]),
+        phases(set()),
+    )
+
+    assert [u.stage for u in updates] == ["merged", "applied", "resolved"]
+
+
+async def test_cancelled_apply_with_no_newer_run_ends_in_timeout_not_failure():
+    updates, clock = await watch(
+        phases(MERGED), phases([run(conclusion="cancelled")]), phases(set())
+    )
+
+    assert [u.stage for u in updates] == ["merged", "timeout"]
+    assert clock.now == 900.0

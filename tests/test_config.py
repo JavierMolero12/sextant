@@ -20,3 +20,9 @@ def test_overrides():
 
 def test_blank_secret_is_missing():
     assert load_settings({"ANTHROPIC_API_KEY": "  "}).anthropic_api_key is None
+
+
+def test_state_bucket_is_optional():
+    assert load_settings({}).tf_state_bucket is None
+    assert load_settings({"TF_STATE_BUCKET": "  "}).tf_state_bucket is None
+    assert load_settings({"TF_STATE_BUCKET": " my-bucket "}).tf_state_bucket == "my-bucket"

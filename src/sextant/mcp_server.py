@@ -178,6 +178,7 @@ def build_server(
                 explanation,
                 github(),
                 fmt=infra.terraform_fmt,
+                base=settings.infra_branch,
             )
         )
 

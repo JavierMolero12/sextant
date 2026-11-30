@@ -27,6 +27,8 @@ class Settings:
     admin_profile: str = "sextant-admin"
     aws_region: str = "eu-north-1"
     lookback_hours: int = 24
+    # Terraform state bucket for `terraform init -backend-config=bucket=...` (partial backend).
+    tf_state_bucket: str | None = None
 
 
 def _secret(value: str | None) -> str | None:
@@ -57,4 +59,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         admin_profile=env.get("SEXTANT_ADMIN_PROFILE") or defaults.admin_profile,
         aws_region=env.get("SEXTANT_AWS_REGION") or defaults.aws_region,
         lookback_hours=int(env.get("SEXTANT_LOOKBACK_HOURS") or defaults.lookback_hours),
+        tf_state_bucket=_secret(env.get("TF_STATE_BUCKET")),
     )

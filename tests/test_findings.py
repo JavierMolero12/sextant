@@ -150,3 +150,10 @@ def test_address_is_stripped():
     assert finding_from_tool(tool_args(address=" aws_security_group.web ")).address == (
         "aws_security_group.web"
     )
+
+
+def test_validation_messages_have_their_accents():
+    with pytest.raises(ValueError, match="no válido para risk.*válidos:"):
+        finding_from_tool(tool_args(risk="critico"))
+    with pytest.raises(ValueError, match="en la conclusión"):
+        finding_from_tool({})
