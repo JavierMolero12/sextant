@@ -5,6 +5,8 @@ from sextant.toolbox import ToolOutcome
 TITLES = {
     "check_drift": "Comprobar drift",
     "get_resource_events": "Buscar en CloudTrail",
+    "get_security_group_usage": "Ver a qué está conectado",
+    "record_finding": "Registrar conclusión",
     "propose_fix": "Proponer arreglo",
 }
 DRIFT_OK = ToolOutcome(
