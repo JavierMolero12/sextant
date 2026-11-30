@@ -25,7 +25,7 @@ class Settings:
     infra_dir: Path | None = None
     aws_profile: str = "sextant-readonly"
     admin_profile: str = "sextant-admin"
-    aws_region: str = "eu-south-2"
+    aws_region: str = "eu-north-1"
     lookback_hours: int = 24
 
 

@@ -13,7 +13,7 @@
           "update"
         ],
         "before": {
-          "arn": "arn:aws:ec2:eu-south-2:123456789012:security-group/sg-0abc123def4567890",
+          "arn": "arn:aws:ec2:eu-north-1:123456789012:security-group/sg-0abc123def4567890",
           "description": "Web server access",
           "egress": [],
           "id": "sg-0abc123def4567890",
@@ -30,7 +30,7 @@
           "vpc_id": "vpc-0abc123def4567890"
         },
         "after": {
-          "arn": "arn:aws:ec2:eu-south-2:123456789012:security-group/sg-0abc123def4567890",
+          "arn": "arn:aws:ec2:eu-north-1:123456789012:security-group/sg-0abc123def4567890",
           "description": "Web server access",
           "egress": [],
           "id": "sg-0abc123def4567890",

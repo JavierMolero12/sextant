@@ -103,7 +103,7 @@ async def test_index_and_info():
     assert "sextant" in page.text
     assert info.json() == {
         "account_hint": "1234",
-        "region": "eu-south-2",
+        "region": "eu-north-1",
         "model": "claude-sonnet-5-5",
         "infra_repo": "JavierMolero12/sextant-infra",
     }

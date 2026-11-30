@@ -8,7 +8,7 @@ def test_defaults():
     assert s.model == "claude-sonnet-5-5"
     assert s.max_steps == 20
     assert s.aws_profile == "sextant-readonly"
-    assert s.aws_region == "eu-south-2"
+    assert s.aws_region == "eu-north-1"
     assert s.infra_dir is None
 
 

@@ -14,7 +14,7 @@ SG = "sg-0123456789abcdef0"
 @pytest.fixture
 def ec2():
     return boto3.client(
-        "ec2", region_name="eu-south-2", aws_access_key_id="x", aws_secret_access_key="x"
+        "ec2", region_name="eu-north-1", aws_access_key_id="x", aws_secret_access_key="x"
     )
 
 

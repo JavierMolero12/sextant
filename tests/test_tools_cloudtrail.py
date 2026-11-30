@@ -15,7 +15,7 @@ SG = "sg-0123456789abcdef0"
 @pytest.fixture
 def cloudtrail():
     return boto3.client(
-        "cloudtrail", region_name="eu-south-2", aws_access_key_id="x", aws_secret_access_key="x"
+        "cloudtrail", region_name="eu-north-1", aws_access_key_id="x", aws_secret_access_key="x"
     )
 
 

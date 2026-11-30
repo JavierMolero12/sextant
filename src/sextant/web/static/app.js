@@ -803,7 +803,7 @@ setInterval(renderLastScan, TICK_MS);
 renderLastScan();
 render();
 if (DEMO) {
-  showInfo({ account_hint: "4821", region: "eu-south-2" });
+  showInfo({ account_hint: "4821", region: "eu-north-1" });
   playDemo(0); // painted at once, so the look can be reviewed; the button replays it step by step
 } else {
   loadInfo();

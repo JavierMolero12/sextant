@@ -148,7 +148,7 @@ def test_runs_pull_init_plan_show_with_readonly_profile():
     for _, cwd, env in runner.calls:
         assert cwd == Path("C:/infra")
         assert env["AWS_PROFILE"] == "sextant-readonly"
-        assert env["AWS_REGION"] == "eu-south-2"
+        assert env["AWS_REGION"] == "eu-north-1"
 
 
 def test_auth_failure_is_spanish_and_names_profile():
