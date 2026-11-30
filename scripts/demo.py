@@ -23,6 +23,7 @@ from sextant.config import DEMO_DIR, load_settings
 from sextant.terraform import Runner, subprocess_runner
 
 POLL_SECONDS = 20
+CLOCK_MARGIN = timedelta(seconds=60)
 EVENT_NAME = "AuthorizeSecurityGroupIngress"
 OUTPUT_NAME = "web_security_group_id"
 BASELINE_TAG = "demo-baseline"
@@ -83,8 +84,8 @@ def break_ssh(
     Returns the event id, or "" when CloudTrail has not shown it after `timeout_seconds`.
     """
     started = now()
-    # CloudTrail times have one-second resolution, so compare from the start of that second.
-    since = started.replace(microsecond=0)
+    # CloudTrail times have one-second resolution and the PC clock may run ahead of AWS's.
+    since = started.replace(microsecond=0) - CLOCK_MARGIN
     created = guard_aws(lambda: _authorize_ssh(ec2_admin, group_id))
     if created:
         print(f"SSH (puerto 22, 0.0.0.0/0) abierto en {group_id}.")
@@ -94,7 +95,12 @@ def break_ssh(
 
     while True:
         current = now()
-        event_id = _find_event(cloudtrail, group_id, since, current)
+        try:
+            event_id = _find_event(cloudtrail, group_id, since, current)
+        except AwsUnavailable as exc:
+            raise AwsUnavailable(
+                f"La regla SSH ya está abierta en {group_id}, pero no pude consultar CloudTrail: {exc}"
+            ) from exc
         if event_id:
             minutes = (current - started).total_seconds() / 60
             print(f"Listo: CloudTrail ya muestra el cambio (tardó {minutes:.1f} min)")
@@ -179,7 +185,13 @@ def restore(
         return lines[-1].strip() if lines else ""
     finally:
         # Never leave the checkout on the restore branch (harmless when already on main).
-        run(["git", "switch", "main"], infra_dir, {})
+        code, _, _ = run(["git", "switch", "main"], infra_dir, {})
+        if code != 0:
+            print(
+                f"Aviso: no he podido volver a main; sigues en la rama {branch}. "
+                "Ejecuta `git switch main` en sextant-infra.",
+                file=sys.stderr,
+            )
 
 
 def _group_id(infra_dir: Path, readonly_env: dict[str, str]) -> str:
@@ -228,6 +240,13 @@ def main(argv: list[str] | None = None) -> int:
                 print("Fusiónalo y la CI aplicará la restauración.")
     except (DemoError, AwsUnavailable) as exc:
         print(str(exc), file=sys.stderr)
+        return 1
+    except OSError as exc:
+        program = exc.filename or "un programa externo"
+        print(
+            f"No encuentro el programa «{program}»: instálalo y comprueba que está en el PATH",
+            file=sys.stderr,
+        )
         return 1
     return 0
 

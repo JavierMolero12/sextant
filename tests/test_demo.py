@@ -7,6 +7,9 @@ import demo
 import pytest
 from botocore.stub import ANY, Stubber
 
+from sextant.aws import AwsUnavailable
+from sextant.config import Settings
+
 SG = "sg-0123456789abcdef0"
 T0 = datetime(2026, 11, 30, 12, 0, 0, tzinfo=UTC)
 INFRA = Path("C:/infra")
@@ -215,3 +218,47 @@ def test_restore_returns_to_main_even_on_failure():
     with pytest.raises(demo.DemoError):
         demo.restore(INFRA, runner, now=NOW)
     assert runner.calls[-1] == ["git", "switch", "main"]
+
+
+def test_break_event_before_local_start_still_counts(ec2, cloudtrail, clock):
+    skewed = _event("evt-skew", T0 - timedelta(seconds=30))
+    with Stubber(ec2) as s_ec2, Stubber(cloudtrail) as s_ct:
+        s_ec2.add_response("authorize_security_group_ingress", {}, _ssh_params())
+        _lookup(s_ct, [skewed])
+        assert demo.break_ssh(ec2, cloudtrail, SG, clock.now, clock.sleep) == "evt-skew"
+
+
+def test_break_cloudtrail_failure_says_rule_is_open(ec2, cloudtrail, clock):
+    with Stubber(ec2) as s_ec2, Stubber(cloudtrail) as s_ct:
+        s_ec2.add_response("authorize_security_group_ingress", {}, _ssh_params())
+        s_ct.add_client_error("lookup_events", service_error_code="AccessDenied")
+        with pytest.raises(AwsUnavailable, match="La regla SSH ya está abierta"):
+            demo.break_ssh(ec2, cloudtrail, SG, clock.now, clock.sleep)
+
+
+def test_restore_warns_when_cannot_return_to_main(capsys):
+    class Failing(FakeRunner):
+        def __call__(self, cmd, cwd, env):
+            if cmd == ["git", "switch", "main"]:
+                self.calls.append(cmd)
+                return 1, "", "error"
+            return super().__call__(cmd, cwd, env)
+
+    demo.restore(INFRA, Failing(changes=True), now=NOW)
+    err = capsys.readouterr().err
+    assert "sextant/restore-20261130-130509" in err
+    assert "no he podido volver a main" in err
+
+
+def test_main_reports_missing_program(monkeypatch, capsys):
+    settings = Settings(anthropic_api_key=None, github_token=None, infra_dir=INFRA)
+
+    def missing(cmd, cwd, env):
+        raise FileNotFoundError(2, "No such file", "terraform")
+
+    monkeypatch.setattr(demo, "load_settings", lambda: settings)
+    monkeypatch.setattr(demo, "subprocess_runner", missing)
+    assert demo.main(["break", "ssh"]) == 1
+    captured = capsys.readouterr()
+    assert "terraform" in captured.err
+    assert "Traceback" not in captured.err
