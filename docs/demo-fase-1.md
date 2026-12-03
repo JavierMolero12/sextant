@@ -53,6 +53,18 @@
 
 **Idea surgida:** autofusión por política fija y aviso a una persona en lo demás. Se anotó en la fase 2 del diseño.
 
-## Ensayo 3
+## Ensayo 3 — 2026-12-03 (grabado)
 
-Pendiente.
+| Paso | Hora / tiempo | Resultado |
+|---|---|---|
+| Romper (`break ssh`) | 12:33:49 | Puerto 22 abierto a `0.0.0.0/0` en el grupo `web` |
+| CloudTrail visible | 2,4 min | Varía mucho entre ensayos: 1,4 / 0,4 / 2,4 min |
+| Escaneo | ~15 s | El mismo veredicto, en 8 pasos (con el «Leer código» → 404 del ensayo 2) |
+| PR del arreglo | PR #8 | La CI: plan 0/1/0 y «Protecciones: OK» |
+| Fusión → resuelto | | Etapas fusionado → aplicado (commit eec2fea) → resuelto |
+| Restaurar | PR #9 | Plan «No changes»; `apply` en verde |
+| Escaneo final | ~10 s | «AWS coincide con el código», en un solo paso |
+
+**Vídeo:** `video/sextant-ensayo-3.mp4` (100 s, 1280×800), con las capturas en `video/capturas/`. Está fuera de Git. Se grabó con un Edge sin ventana controlado por CDP desde Node, y se montó con ffmpeg. En las capturas se ven las 4 últimas cifras de la cuenta («…5539») y, en GitHub, la foto de perfil.
+
+**Lo que salió mal o se puede mejorar:** nada nuevo en sextant. Al grabar, el scroll suave de GitHub y el contenedor con scroll de la página obligaron a ajustar el script de capturas.
