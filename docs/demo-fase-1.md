@@ -33,6 +33,26 @@
 - Terraform no podía asumir `sextant-readonly` desde un perfil de `aws login`: se añadió un perfil puente con `credential_process` (ruta corta de `aws.exe`).
 - La CI no podía asumir sus roles: el repo usa el `sub` OIDC inmutable de GitHub (con ids); se ajustó la confianza de los roles.
 
-## Ensayos 2 y 3
+## Ensayo 2 — 2026-12-03
 
-Pendientes.
+| Paso | Hora / tiempo | Resultado |
+|---|---|---|
+| Romper (`break ssh`) | 12:07:30 | Puerto 22 abierto a `0.0.0.0/0` en el grupo `web` |
+| CloudTrail visible | 0,4 min | |
+| Escaneo | ~30 s | El mismo veredicto que en el ensayo 1 (escaneado dos veces, ver abajo) |
+| PR del arreglo | PR #6 | La CI: plan 0/1/0 (quita la regla) y «Protecciones: OK» |
+| Fusión → resuelto | < 1 min | Etapas fusionado → aplicado (commit adaafdb) → resuelto |
+| Restaurar | PR #7 | Borra el guardrail; plan «No changes»; `apply` en verde |
+| Escaneo final | ~30 s | «AWS coincide con el código» |
+
+**Pasos que dio el agente (8):** como en el ensayo 1, más un «Leer código» del fichero del guardrail que aún no existe (GitHub 404). No cambia el resultado: el agente sigue y propone el fichero nuevo.
+
+**Lo que salió mal o se puede mejorar:**
+- Se escaneó también desde un segundo navegador. Un escaneo nuevo sustituye al anterior, así que el botón **Abrir Pull Request** de la primera pestaña respondió «No encuentro esa propuesta». Es el comportamiento previsto, con un mensaje claro. En la demo, escanear y abrir el PR desde una sola pestaña.
+- Las capturas del panel del navegador integrado salen a ~380 px: las del README se harán desde un navegador normal.
+
+**Idea surgida:** autofusión por política fija y aviso a una persona en lo demás. Se anotó en la fase 2 del diseño.
+
+## Ensayo 3
+
+Pendiente.
