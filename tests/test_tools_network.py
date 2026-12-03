@@ -4,10 +4,6 @@ from botocore.stub import Stubber
 
 from sextant.tools.network import get_security_group_usage
 
-pytestmark = pytest.mark.skip(
-    reason="Tarea 8: pendiente de que Javier implemente get_security_group_usage"
-)
-
 SG = "sg-0123456789abcdef0"
 
 

@@ -1,6 +1,37 @@
 """Tool: what a security group is attached to, and how exposed that makes it."""
 
+import re
 from typing import Any
+
+from sextant.aws import guard_aws
+
+# fullmatch, not match with $: "$" would also accept a trailing newline.
+GROUP_ID = re.compile(r"sg-[0-9a-f]{8,17}")
+
+
+def _interface(eni: dict) -> dict:
+    # An Association can exist without a public IP (e.g. {"IpOwnerId": "amazon"}).
+    association = eni.get("Association") or {}
+    return {
+        "id": eni["NetworkInterfaceId"],
+        "description": eni.get("Description"),
+        "public_ip": association.get("PublicIp"),
+    }
+
+
+def _interfaces(group_id: str, ec2: Any) -> list[dict]:
+    """Every network interface that uses the group, following NextToken."""
+    found: list[dict] = []
+    token: str | None = None
+    while True:
+        params: dict[str, Any] = {"Filters": [{"Name": "group-id", "Values": [group_id]}]}
+        if token:
+            params["NextToken"] = token
+        page = guard_aws(lambda p=params: ec2.describe_network_interfaces(**p))
+        found.extend(_interface(eni) for eni in page.get("NetworkInterfaces", []))
+        token = page.get("NextToken")
+        if not token:
+            return found
 
 
 def get_security_group_usage(group_id: str, ec2: Any) -> dict:
@@ -33,4 +64,22 @@ def get_security_group_usage(group_id: str, ec2: Any) -> dict:
             ``"Conectado a <n> interfaces sin IP pública"``
             (``<n>`` = all interfaces, ``<m>`` = those with a public IP).
     """
-    raise NotImplementedError("Tarea 8: la escribe Javier")
+    if not GROUP_ID.fullmatch(group_id):
+        raise ValueError(f"«{group_id}» no es un id de grupo de seguridad (sg-…)")
+
+    interfaces = _interfaces(group_id, ec2)
+    total = len(interfaces)
+    public = sum(1 for i in interfaces if i["public_ip"])
+    if total == 0:
+        exposure, summary = "latente", "No está conectado a nada: riesgo latente"
+    elif public:
+        exposure = "inmediata"
+        summary = f"Conectado a {total} interfaces, {public} con IP pública: exposición inmediata"
+    else:
+        exposure, summary = "interna", f"Conectado a {total} interfaces sin IP pública"
+    return {
+        "group_id": group_id,
+        "interfaces": interfaces,
+        "exposure": exposure,
+        "summary": summary,
+    }
