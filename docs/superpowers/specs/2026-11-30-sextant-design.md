@@ -132,7 +132,7 @@ El mensaje de la demo: **revierte lo peligroso, conserva lo legítimo, no grita 
   - `sextant`: el agente, la web, la bancada y los scripts;
   - `sextant-infra`: el Terraform vigilado y su CI.
 - **El modelo** es configurable. Por defecto, `claude-sonnet-5-5`, el mismo que oncall-agent. La bancada puede compararlo con `claude-opus-5-5`.
-- **Región:** `eu-south-2` (España), con `eu-west-1` como alternativa si algún servicio no está disponible allí en el plan gratuito.
+- **Región:** `eu-north-1` (Estocolmo). El diseño partía de `eu-south-2` (España), pero la cuenta del plan gratuito tiene la consola fijada en `eu-north-1` y el inicio de sesión en `eu-south-2` falla (decisión de la tarea 0).
 
 ### 7.3 Arquitectura
 
