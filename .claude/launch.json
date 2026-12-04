@@ -3,9 +3,17 @@
   "configurations": [
     {
       "name": "sextant-web",
-      "runtimeExecutable": "C:\\Users\\javi\\Desktop\\JaviCode\\sextant\\.venv\\Scripts\\python.exe",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
       "runtimeArgs": ["-m", "sextant.web"],
-      "port": 8765
+      "port": 8765,
+      "env": { "PYTHONPATH": "src" }
+    },
+    {
+      "name": "sextant-web-demo",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "sextant.web"],
+      "port": 8765,
+      "env": { "PYTHONPATH": "src", "SEXTANT_DEMO": "1" }
     }
   ]
 }

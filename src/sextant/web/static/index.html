@@ -3,41 +3,54 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>sextant · informe de drift</title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <header class="bar">
-    <div class="brand">
-      <h1>sextant</h1>
-      <span class="meta" id="account">cuenta …</span>
-      <span class="meta" id="region"></span>
-    </div>
-    <div class="bar-right">
-      <span class="meta" id="last-scan">Último escaneo: aún no</span>
-      <button type="button" class="scan-button" id="scan-button">Escanear ahora</button>
-    </div>
+  <header class="top">
+    <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>sextant<span class="sr"> · informe de drift</span></h1>
+    <dl class="cells">
+      <div class="cell"><dt>Cuenta</dt><dd id="account">…</dd></div>
+      <div class="cell"><dt>Región</dt><dd id="region">…</dd></div>
+      <div class="cell cell-wide"><dt>Repositorio</dt><dd id="repo">…</dd></div>
+      <div class="cell cell-wide"><dt>Modelo</dt><dd id="model">…</dd></div>
+      <div class="cell"><dt>Último escaneo</dt><dd id="last-scan">aún no</dd></div>
+    </dl>
+    <button type="button" class="scan" id="scan-button">Escanear ahora</button>
   </header>
 
-  <div class="alert" id="alert" role="alert" hidden></div>
+  <div class="notice demo" id="demo-banner" hidden><b>Demo</b>Datos grabados. No se llama a AWS, GitHub ni Anthropic.</div>
+  <div class="notice alert" id="alert" role="alert" hidden></div>
+  <div class="notice stale" id="stale" role="status" hidden></div>
 
-  <main class="layout">
-    <section class="report" aria-label="Informe de drift">
-      <div class="counts" id="counts" aria-live="polite"></div>
-      <div class="summary" id="summary" hidden>
-        <div class="label">Resumen del agente</div>
-        <div id="summary-text"></div>
+  <main class="page">
+    <section class="report" aria-labelledby="status-title">
+      <div class="status" id="status">
+        <div class="big" id="big" hidden></div>
+        <div class="status-text">
+          <h2 id="status-title">Sin escanear</h2>
+          <p id="status-lead">sextant compara el código Terraform de <span class="mono" id="lead-repo">sextant-infra</span> (envs/demo) con lo que existe de verdad en AWS. Solo lee: no aplica cambios ni fusiona PRs. Si encuentra diferencias, busca quién las hizo y por qué, y te propone un arreglo que tú decides abrir como Pull Request.</p>
+        </div>
+        <p class="meter" id="meter" hidden></p>
       </div>
-      <div class="cards" id="cards"></div>
-      <p class="empty" id="empty">Pulsa <b>Escanear ahora</b> para comparar AWS con el código.</p>
+
+      <div class="rows" id="cards"></div>
+
+      <details class="agent-summary" id="summary" hidden>
+        <summary>Resumen del agente</summary>
+        <div id="summary-text"></div>
+      </details>
     </section>
 
-    <aside class="steps" aria-label="Pasos del agente">
-      <div class="label">Pasos del agente</div>
-      <ol id="steps-list" aria-live="polite"></ol>
-      <p class="empty" id="steps-empty">Los pasos aparecerán aquí mientras el agente trabaja.</p>
+    <aside class="log" aria-labelledby="log-title">
+      <h2 id="log-title">Registro del agente</h2>
+      <ol id="steps-list" tabindex="0" aria-labelledby="log-title"></ol>
+      <p class="log-empty" id="steps-empty">Cada herramienta que use el agente aparecerá aquí, con su resultado.</p>
     </aside>
   </main>
+
+  <p class="sr" id="announcer" aria-live="polite"></p>
 
   <script src="/static/app.js"></script>
 </body>
