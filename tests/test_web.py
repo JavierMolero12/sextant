@@ -108,6 +108,7 @@ async def test_index_and_info():
         "region": "eu-north-1",
         "model": "claude-sonnet-5-5",
         "infra_repo": "JavierMolero12/sextant-infra",
+        "demo": False,
     }
 
 
@@ -498,7 +499,7 @@ async def test_each_scan_has_an_id_and_latest_says_which_one_is_current():
         second = (await scanned(client))[0]
         latest = (await client.get("/api/scan/latest")).json()
 
-    assert before == {"scan_id": None, "started_at": None, "running": False}
+    assert before == {"scan_id": None, "started_at": None, "running": False, "demo": False}
     assert first[0] == second[0] == "scan_started"
     assert first[1]["scan_id"] != second[1]["scan_id"]
     assert latest["scan_id"] == second[1]["scan_id"]

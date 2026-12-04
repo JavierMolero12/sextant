@@ -29,6 +29,8 @@ class Settings:
     lookback_hours: int = 24
     # Terraform state bucket for `terraform init -backend-config=bucket=...` (partial backend).
     tf_state_bucket: str | None = None
+    # Replay a recorded scan: no AWS, GitHub or Anthropic (see sextant.demo).
+    demo: bool = False
 
 
 def _secret(value: str | None) -> str | None:
@@ -36,6 +38,10 @@ def _secret(value: str | None) -> str | None:
     if value is None or not value.strip():
         return None
     return value.strip()
+
+
+def _flag(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"1", "true", "yes", "si", "sí", "on"}
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -60,4 +66,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         aws_region=env.get("SEXTANT_AWS_REGION") or defaults.aws_region,
         lookback_hours=int(env.get("SEXTANT_LOOKBACK_HOURS") or defaults.lookback_hours),
         tf_state_bucket=_secret(env.get("TF_STATE_BUCKET")),
+        demo=_flag(env.get("SEXTANT_DEMO")),
     )

@@ -30,7 +30,8 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-"sextant.web" = ["static/*"]
+"sextant.web" = ["static/**/*"]
+"sextant.demo" = ["*.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
