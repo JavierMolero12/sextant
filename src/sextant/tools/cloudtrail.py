@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sextant.aws import guard_aws
+from sextant.display import describe_identity, plural
 
 MAX_EVENTS = 50
 
@@ -22,6 +23,8 @@ def _parse_event(event: dict) -> dict:
         "event_name": event["EventName"],
         "time": event["EventTime"].isoformat(),
         "user": event.get("Username") or identity.get("arn"),
+        # The same person, readable: a role and a short session id rather than a bare UUID.
+        "who": describe_identity(event.get("Username"), identity.get("arn")),
         "source": "consola" if from_console else "cli/sdk",
         "source_ip": detail.get("sourceIPAddress"),
         "_when": event["EventTime"],
@@ -70,7 +73,7 @@ def get_resource_events(
         )
     else:
         summary = (
-            f"{len(events)} cambios; el último: {latest['event_name']} por {latest['user']} "
+            f"{plural(len(events), 'cambio', 'cambios')}; el último: {latest['event_name']} por {latest['who']['label']} "
             f"({latest['source']}) a las {latest['_when'].strftime('%H:%M')}"
         )
     return {"resource_id": resource_id, "events": events, "summary": summary}

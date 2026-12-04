@@ -76,6 +76,12 @@ def test_events_are_parsed_newest_first(cloudtrail):
     assert "11:30" in result["summary"]
 
 
+def test_one_event_agrees_in_number(cloudtrail):
+    event = _event("e1", "AuthorizeSecurityGroupIngress", NOW - timedelta(minutes=30))
+    result = _run(cloudtrail, [(_params(), {"Events": [event]})])
+    assert result["summary"].startswith("1 cambio; el último: AuthorizeSecurityGroupIngress")
+
+
 def test_user_falls_back_to_arn(cloudtrail):
     event = _event("e1", "DeleteSecurityGroup", NOW - timedelta(hours=1), user=None)
     result = _run(cloudtrail, [(_params(), {"Events": [event]})])
@@ -127,3 +133,20 @@ def test_access_denied_becomes_aws_unavailable(cloudtrail):
 
 def test_guard_aws_passes_value_through():
     assert guard_aws(lambda: 42) == 42
+
+
+def test_each_event_says_who_in_a_readable_way(cloudtrail):
+    session = "04581448-a041-7078-6aca-533fc73c74ff"
+    event = _event("e1", "AuthorizeSecurityGroupIngress", NOW - timedelta(minutes=5), user=session)
+    detail = json.loads(event["CloudTrailEvent"])
+    detail["userIdentity"]["arn"] = (
+        f"arn:aws:sts::123456789012:assumed-role/AccountFullAccessRole/{session}"
+    )
+    event["CloudTrailEvent"] = json.dumps(detail)
+    result = _run(cloudtrail, [(_params(), {"Events": [event]})])
+
+    who = result["events"][0]["who"]
+    assert who["label"] == "rol AccountFullAccessRole · sesión 04581448…74ff"
+    assert who["note"].startswith("Es el id de una sesión")
+    assert "por rol AccountFullAccessRole · sesión 04581448…74ff" in result["summary"]
+    assert "123456789012" not in result["summary"]

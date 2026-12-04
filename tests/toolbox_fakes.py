@@ -8,6 +8,7 @@ TITLES = {
     "get_security_group_usage": "Ver a qué está conectado",
     "record_finding": "Registrar conclusión",
     "propose_fix": "Proponer arreglo",
+    "read_terraform_file": "Leer código",
 }
 DRIFT_OK = ToolOutcome(
     ok=True, data={"drift": [], "count": 0, "summary": "Sin diferencias"}, text="{}"

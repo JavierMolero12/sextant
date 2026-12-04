@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from github_fakes import REPO, FakeGitHub, git_blob_sha
 
-from sextant.github import GitHubClient
+from sextant.github import GitHubClient, GitHubError
 from sextant.tools import infra
 from sextant.tools.infra import (
     FILE_CHANGED,
@@ -96,6 +96,31 @@ def test_read_terraform_file_and_commits():
     commits = list_recent_commits("envs/demo", github)
     assert commits["commits"][0]["short_sha"] == "a1b2c3d"
     assert "a1b2c3d" in commits["summary"]
+
+
+def test_reading_a_file_that_does_not_exist_yet_is_a_normal_result():
+    # The agent checks whether the guardrail is already there: a 404 is an answer, not a failure.
+    _, github = setup()
+    read = read_terraform_file(GUARDRAIL_PATH, github)
+    assert read == {
+        "path": GUARDRAIL_PATH,
+        "exists": False,
+        "content": None,
+        "summary": f"El fichero aún no existe: {GUARDRAIL_PATH}",
+    }
+
+
+def test_reading_an_existing_file_says_it_exists():
+    _, github = setup()
+    assert read_terraform_file(TF_PATH, github)["exists"] is True
+
+
+def test_reading_from_an_unreachable_repo_is_still_an_error():
+    # A 404 for the whole repo (bad token, wrong name) must not look like a missing file.
+    fake, github = setup()
+    fake.fail_with = (404, "Not Found")
+    with pytest.raises(GitHubError, match="404"):
+        read_terraform_file(GUARDRAIL_PATH, github)
 
 
 def test_propose_new_guardrail_file():

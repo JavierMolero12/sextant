@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from sextant.config import DEMO_DIR, Settings
+from sextant.display import plural
 
 HIDDEN = "(oculto)"
 AUTH_MARKERS = (
@@ -232,6 +233,14 @@ def run_drift_check(settings: Settings, runner: Runner = subprocess_runner) -> l
     except json.JSONDecodeError as exc:
         raise DriftCheckError("terraform show no ha devuelto un JSON válido") from exc
     return parse_drift(plan)
+
+
+def drift_summary(items: list[DriftItem]) -> str:
+    """One line for the steps panel: how many resources differ, and which."""
+    if not items:
+        return "Sin diferencias entre el código y AWS"
+    addresses = ", ".join(i.address for i in items)
+    return f"{plural(len(items), 'recurso distinto', 'recursos distintos')}: {addresses}"
 
 
 def drift_item_to_dict(item: DriftItem) -> dict:

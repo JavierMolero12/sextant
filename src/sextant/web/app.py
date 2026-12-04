@@ -38,6 +38,7 @@ from sextant.agent import (
 )
 from sextant.aws import guard_aws
 from sextant.config import Settings, load_settings
+from sextant.display import mask_account_ids
 from sextant.findings import finding_to_dict
 from sextant.followup import watch_fix
 from sextant.github import GitHubClient
@@ -94,8 +95,12 @@ def default_account_lookup(settings: Settings) -> Callable[[], str | None]:
 
 
 def sse(event: str, data: dict[str, Any]) -> str:
-    """One Server-Sent Event. json.dumps never writes a newline, so `data:` fits on one line."""
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    """One Server-Sent Event. json.dumps never writes a newline, so `data:` fits on one line.
+
+    Every event goes through here, so this is where account ids are hidden: whatever a tool
+    returned or the model wrote, the page only ever gets «…» and the last 4 digits."""
+    payload = json.dumps(mask_account_ids(data), ensure_ascii=False)
+    return f"event: {event}\ndata: {payload}\n\n"
 
 
 def _proposal_for(address: str, proposals: dict[str, Proposal]) -> Proposal | None:
@@ -131,10 +136,8 @@ def agent_event_to_sse(event: AgentEvent, scan: Scan) -> str:
             )
         case ScanFinished():
             finished_at = datetime.now(UTC).isoformat()
-            return sse(
-                "scan_finished",
-                {"count": event.count, "text": event.text, "finished_at": finished_at},
-            )
+            data = {"count": event.count, "text": event.text, "finished_at": finished_at}
+            return sse("scan_finished", {**data, "usage": event.usage})
         case AgentError():
             return sse("error", {"message": event.message})
 
@@ -158,6 +161,7 @@ def create_app(
             app.state.toolbox = toolbox
             app.state.llm = make_llm() if settings.anthropic_api_key else None
             app.state.scan = Scan()
+            app.state.scan_started_at = None  # None until the first scan of this server
             app.state.scan_lock = asyncio.Lock()  # one scan at a time
             app.state.pr_lock = asyncio.Lock()  # two clicks at once still open one PR
             try:
@@ -194,6 +198,16 @@ def create_app(
             "infra_repo": settings.infra_repo,
         }
 
+    @app.get("/api/scan/latest")
+    def latest_scan() -> dict[str, Any]:
+        # The page compares this id with the one it shows, to warn that its report is old.
+        started = app.state.scan_started_at
+        return {
+            "scan_id": app.state.scan.id if started else None,
+            "started_at": started,
+            "running": app.state.scan_lock.locked(),
+        }
+
     @app.post("/api/scan")
     async def scan() -> StreamingResponse:
         if app.state.scan_lock.locked():
@@ -211,6 +225,8 @@ def create_app(
             # If the browser goes away, the lock is released here as well.
             async with lock:
                 scan = app.state.scan = Scan()  # a new scan replaces the previous one
+                started_at = app.state.scan_started_at = datetime.now(UTC).isoformat()
+                yield sse("scan_started", {"scan_id": scan.id, "started_at": started_at})
                 events = run_scan(
                     scan,
                     app.state.toolbox,

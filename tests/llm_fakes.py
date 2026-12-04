@@ -55,3 +55,15 @@ class ScriptedLLM:
         if isinstance(step, BaseException):
             raise step
         return step
+
+
+def with_usage(response: SimpleNamespace, inp: int, out: int, model: str = "claude-sonnet-5-5"):
+    """The same response, with the token counts and model a real response carries."""
+    response.usage = SimpleNamespace(
+        input_tokens=inp,
+        output_tokens=out,
+        cache_creation_input_tokens=0,
+        cache_read_input_tokens=0,
+    )
+    response.model = model
+    return response

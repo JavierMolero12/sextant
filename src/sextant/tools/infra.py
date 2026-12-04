@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import yaml
 
 from sextant.config import WRITABLE_PREFIXES
+from sextant.display import ACCOUNT_ID
 from sextant.github import GitHubClient, GitHubError
 
 MAX_TITLE = 100
@@ -27,10 +28,23 @@ PR_FOOTER = (
 
 
 def read_terraform_file(path: str, github: GitHubClient) -> dict:
-    content, _ = github.get_file(path)
+    """A file of sextant-infra. A file that is not there yet is a normal answer (the agent often
+    checks whether a guardrail exists before proposing it), not an error."""
+    found = github.get_file_or_none(path)
+    if found is None:
+        # A 404 for the whole repository (bad token, wrong name) must stay an error.
+        github.branch_head("main")
+        return {
+            "path": path,
+            "exists": False,
+            "content": None,
+            "summary": f"El fichero aún no existe: {path}",
+        }
+    content, _ = found
     lines = len(content.splitlines())
     return {
         "path": path,
+        "exists": True,
         "content": content,
         "summary": f"Leído {path} ({lines} líneas)",
     }
@@ -78,8 +92,6 @@ def ensure_writable(path: str) -> str:
 # -- redaction: the PR text goes to a public repo ---------------------------------------------
 
 _ARN = re.compile(r"arn:aws:(?:sts|iam)::[\w+=,.@/:-]*[\w+=@/-]")
-# Letters count as part of the token, so ids like ami-012345678901abcde are left alone.
-_ACCOUNT_ID = re.compile(r"(?<![0-9A-Za-z])\d{12}(?![0-9A-Za-z])")
 _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
 _PREFIX = re.compile(r"/(\d{1,2})(?!\d)")
 _OPEN_WORLD = "0.0.0.0"
@@ -102,7 +114,7 @@ def redact(text: str, keep_cidrs: bool = False) -> str:
         return "<ip>"
 
     text = _ARN.sub("<arn>", text)
-    text = _ACCOUNT_ID.sub("<account_id>", text)
+    text = ACCOUNT_ID.sub("<account_id>", text)
     return _IPV4.sub(ip, text)
 
 

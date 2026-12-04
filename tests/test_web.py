@@ -125,6 +125,7 @@ async def test_scan_streams_steps_findings_and_end():
 
     names = [name for name, _ in events]
     assert names == [
+        "scan_started",
         "step_started",
         "step_finished",
         "step_started",
@@ -135,8 +136,8 @@ async def test_scan_streams_steps_findings_and_end():
         "finding",
         "scan_finished",
     ]
-    assert events[0][1]["tool"] == "check_drift"
-    fix = events[4][1]
+    assert events[1][1]["tool"] == "check_drift"
+    fix = events[5][1]
     assert set(fix) == {"id", "address", "file_path", "title", "explanation", "diff", "is_new_file"}
     assert "new_content" not in fix  # the browser only ever sends the id back
     end = events[-1][1]
@@ -452,3 +453,54 @@ async def test_foreign_host_is_rejected():
 
     assert evil.status_code == 400
     assert local.status_code == 200
+
+
+async def test_the_account_id_never_reaches_the_page_in_full():
+    # A CloudTrail event without Username falls back to the ARN, which carries the account id.
+    arn = "arn:aws:sts::123456789012:assumed-role/AccountFullAccessRole/04581448"
+    events = ToolOutcome(
+        ok=True, data={**EVENTS.data, "summary": f"1 cambio; el último por {arn}"}, text="{}"
+    )
+    args = finding_args()
+    args["explanation"] = f"Lo hizo {arn} en la cuenta 123456789012."
+    llm = ScriptedLLM(
+        call("check_drift"),
+        call("get_resource_events", {"resource_id": "sg-0a1b2c3d4e5f60718"}, id="toolu_2"),
+        call("record_finding", args, id="toolu_3"),
+        reply(text("Cuenta 123456789012: una diferencia.")),
+    )
+    toolbox = FakeToolBox(
+        check_drift=SG_DRIFT, get_resource_events=events, record_finding=recorded(args)
+    )
+    async with served(make_app(toolbox, llm)) as client:
+        body = (await client.post("/api/scan")).text
+
+    assert "123456789012" not in body
+    assert "arn:aws:sts::…9012:assumed-role/AccountFullAccessRole/04581448" in body
+    assert "Cuenta …9012: una diferencia." in body
+
+
+async def test_scan_finished_carries_the_tokens_and_cost():
+    app = make_app(scan_toolbox(), ScriptedLLM(*scan_script()))
+    async with served(app) as client:
+        events = await scanned(client)
+
+    usage = events[-1][1]["usage"]
+    assert usage["requests"] == 4
+    assert set(usage) >= {"input_tokens", "output_tokens", "cost_usd", "models"}
+
+
+async def test_each_scan_has_an_id_and_latest_says_which_one_is_current():
+    llm = ScriptedLLM(reply(text("Nada.")), reply(text("Nada.")))
+    async with served(make_app(FakeToolBox(), llm)) as client:
+        before = (await client.get("/api/scan/latest")).json()
+        first = (await scanned(client))[0]
+        second = (await scanned(client))[0]
+        latest = (await client.get("/api/scan/latest")).json()
+
+    assert before == {"scan_id": None, "started_at": None, "running": False}
+    assert first[0] == second[0] == "scan_started"
+    assert first[1]["scan_id"] != second[1]["scan_id"]
+    assert latest["scan_id"] == second[1]["scan_id"]
+    assert latest["started_at"] == second[1]["started_at"]
+    assert latest["running"] is False
