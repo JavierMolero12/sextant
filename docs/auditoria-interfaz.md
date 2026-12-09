@@ -109,4 +109,4 @@ Capturas del después en `docs/capturas/despues/` (375, 768 y 1280 px; modo oscu
 | 16 | Arreglado | `package-data`: `static/**/*` y `sextant.demo/*.json`. |
 | 17 | Arreglado | Estado inicial que explica qué compara y que solo lee; «AWS coincide con el código» con hora, duración y pasos. |
 
-**Pendiente:** las fuentes. La hoja ya pide Barlow Condensed, IBM Plex Sans y JetBrains Mono (todas OFL), con alternativas del sistema mientras no estén en `static/fonts/`. Descargarlas necesita tu permiso.
+**Fuentes:** Barlow Condensed (títulos), IBM Plex Sans (texto) y JetBrains Mono (ids y diffs), todas con licencia OFL, servidas desde `static/fonts/` con su licencia al lado. Sin CDN.
