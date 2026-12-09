@@ -86,6 +86,11 @@ code, .mono { font-family: var(--f-mono); font-size: .88em; overflow-wrap: anywh
 .cell { padding: var(--s2) var(--s4); border-right: 1px solid var(--line); min-width: 0; }
 .cell dt { font: 600 10px/1.4 var(--f-title); letter-spacing: .16em; text-transform: uppercase; color: var(--text-3); }
 .cell dd { margin: 0; font: 13.5px/1.5 var(--f-mono); overflow-wrap: anywhere; }
+.nav { display: flex; align-items: stretch; }
+.nav-link { display: flex; align-items: center; padding: var(--s2) var(--s4); border-left: 1px solid var(--line); color: var(--text-2); text-decoration: none;
+  font: 600 13px/1 var(--f-title); letter-spacing: .14em; text-transform: uppercase; }
+.nav-link:hover { color: var(--text); }
+.nav-link[aria-current="page"] { color: var(--signal); box-shadow: inset 0 -2px var(--signal); }
 .scan { align-self: center; margin: var(--s2) var(--s4); padding: 9px 18px; border: 0; border-radius: 0; background: var(--signal-fill); color: var(--on-signal);
   font: 700 14px/1 var(--f-title); letter-spacing: .12em; text-transform: uppercase; cursor: pointer; }
 .scan:hover:not(:disabled) { filter: brightness(1.08); }
@@ -204,6 +209,9 @@ table.ev { width: 100%; margin-top: var(--s3); border-collapse: collapse; font-s
   .cell-wide { display: none; }
 }
 @media (max-width: 1000px) {
+  /* Header in two rows: brand, link and scan button above; the readings below. */
+  .top .nav { margin-left: auto; }
+  .cells { order: 1; flex-basis: 100%; margin: 0; border-top: 1px solid var(--line); }
   .page { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .log { border-left: 0; border-top: 1px solid var(--line); }
   .log ol { position: static; max-height: none; }
@@ -211,9 +219,8 @@ table.ev { width: 100%; margin-top: var(--s3); border-collapse: collapse; font-s
 @media (max-width: 600px) {
   .report { padding: var(--s4) var(--s3) var(--s5); }
   .brand { border-right: 0; }
-  .cells { flex-basis: 100%; border-top: 1px solid var(--line); }
   .cell { padding: var(--s2) var(--s3); }
-  .scan { flex-basis: 100%; margin: 0; padding: 12px; }
+  .scan { order: 2; flex-basis: 100%; margin: 0; padding: 12px; }
   .status { grid-template-columns: minmax(0, 1fr); }
   .status.has-big .status-text { grid-column: 1; }
   .big { font-size: 48px; }

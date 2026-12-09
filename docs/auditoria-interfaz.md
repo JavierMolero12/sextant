@@ -110,3 +110,25 @@ Capturas del después en `docs/capturas/despues/` (375, 768 y 1280 px; modo oscu
 | 17 | Arreglado | Estado inicial que explica qué compara y que solo lee; «AWS coincide con el código» con hora, duración y pasos. |
 
 **Fuentes:** Barlow Condensed (títulos), IBM Plex Sans (texto) y JetBrains Mono (ids y diffs), todas con licencia OFL, servidas desde `static/fonts/` con su licencia al lado. Sin CDN.
+
+## Fase 3: «Cómo funciona», en 3D
+
+Vista nueva en `/como-funciona`, enlazada desde la cabecera del informe. Capturas en `docs/capturas/como-funciona/`: los seis pasos a 1280×800, los pasos 1 y 6 a 375 y 768 px, el paso 4 en modo claro y la versión 2D (`2d-*`), capturada con WebGL desactivado.
+
+- **Texto:** los seis pasos del guion de `docs/demo-fase-1.md` están en el HTML, no dentro del lienzo. Sin JavaScript se leen todos seguidos.
+- **Escena:** Three.js 0.187.0, copiado tal cual en `static/vendor/three-0.187.0/` con su licencia MIT. `como-funciona-3d.js` lo importa solo si hay WebGL. El informe no lo carga (lo comprueba `tests/test_explainer.py`).
+- **Piezas:**
+  - la cuenta de AWS, con el grupo de seguridad `web` y CloudTrail;
+  - el agente;
+  - el repositorio `sextant-infra`;
+  - el PR;
+  - la CI (plan y guardrails);
+  - una persona.
+- **Haces:** los de solo lectura van punteados hacia el agente, y los de las acciones de una persona o de la CI, continuos. Cada paso resalta sus piezas, atenúa las demás y encuadra la cámara sola en lo que interviene, sea cual sea el tamaño de la pantalla.
+- **Navegación:** «Anterior» y «Siguiente», las flechas, Inicio, Fin y las teclas 1 a 6. Lleva una barra de progreso, y la región viva anuncia el paso. La URL `?paso=N` abre ese paso directamente, que es lo que se usa para grabar el vídeo.
+- **Movimiento reducido:** con `prefers-reduced-motion`, la cámara salta sin animarse, los puntos de los haces se quedan quietos y no hay fundidos.
+- **Sin WebGL:** se ve el esquema en SVG, con los mismos seis pasos y el aviso «Vista en 2D». `?modo=2d` la fuerza.
+- **Colores:** salen de las variables CSS, así que la escena sigue el tema claro.
+- **Limitaciones:**
+  - En el esquema 2D, a 375 px, el texto del dibujo queda pequeño. El de los pasos se lee bien porque está en el HTML.
+  - Los 60 fps no los he medido en un portátil normal. La escena tiene una docena de piezas y una sola sombra; en este equipo va fluida.

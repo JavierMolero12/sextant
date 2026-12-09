@@ -208,6 +208,11 @@ def create_app(
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
 
+    @app.get("/como-funciona", include_in_schema=False)
+    def explainer() -> FileResponse:
+        # The 3D tour lives on its own page, so the report never loads Three.js.
+        return FileResponse(STATIC_DIR / "como-funciona.html")
+
     @app.get("/api/info")
     def info() -> dict[str, Any]:
         # A plain def: FastAPI runs it in a worker thread, because the AWS call blocks.
