@@ -18,6 +18,7 @@ from typing import Any
 import anthropic
 
 from sextant.config import Settings, load_settings
+from sextant.costs import ScanUsage
 from sextant.findings import (
     Finding,
     finding_from_tool,
@@ -132,6 +133,8 @@ class Proposal:
 
 @dataclass
 class Scan:
+    # Tells two scans apart: a page holding an older scan can see it is no longer the current one.
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     findings: list[Finding] = field(default_factory=list)
     proposals: dict[str, Proposal] = field(default_factory=dict)
     seen: list[str] = field(default_factory=list)  # JSON text of every successful tool result
@@ -153,6 +156,9 @@ class StepFinished:
     title: str
     ok: bool
     summary: str
+    # How the page shows the step: "ok", "error", or "neutral" for a normal answer that is not
+    # a success either, such as a file that does not exist yet.
+    tone: str = "ok"
 
 
 @dataclass(frozen=True)
@@ -169,6 +175,9 @@ class FixProposed:
 class ScanFinished:
     count: int
     text: str
+    # Tokens and estimated cost of the whole scan (costs.ScanUsage.to_dict()). Left out of ==,
+    # so a test that checks what the scan found does not depend on token counts.
+    usage: dict | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -191,6 +200,7 @@ async def run_scan(
     allowed = {tool["name"] for tool in tools}
     history: list[dict[str, Any]] = [{"role": "user", "content": SCAN_TASK}]
     step = 0
+    usage = ScanUsage()
     for _ in range(max_steps):
         try:
             response = await llm.beta.messages.create(
@@ -209,6 +219,7 @@ async def run_scan(
             yield AgentError(f"No he podido hablar con el modelo: {_llm_problem(exc, model)}")
             return
 
+        usage.add(response)
         if response.stop_reason not in ("tool_use", "end_turn", "stop_sequence"):
             yield AgentError(_unfinished(response))
             return
@@ -216,7 +227,7 @@ async def run_scan(
         history.append({"role": "assistant", "content": response.content})
         calls = [block for block in response.content if block.type == "tool_use"]
         if response.stop_reason != "tool_use" or not calls:
-            yield ScanFinished(len(scan.findings), _text_of(response.content))
+            yield ScanFinished(len(scan.findings), _text_of(response.content), usage.to_dict())
             return
 
         results = []
@@ -231,7 +242,9 @@ async def run_scan(
                 message = f"La herramienta «{call.name}» no está disponible. Usa solo: {names}."
                 outcome = ToolOutcome(ok=False, data=None, text=message)
             outcome, event = _absorb(scan, call.name, dict(call.input), outcome)
-            yield StepFinished(step, call.name, title, outcome.ok, _summary(outcome))
+            yield StepFinished(
+                step, call.name, title, outcome.ok, _summary(outcome), _tone(outcome)
+            )
             if event is not None:
                 yield event
             results.append(_tool_result(call.id, outcome))
@@ -241,7 +254,7 @@ async def run_scan(
         f"He llegado al límite de {max_steps} pasos. Las conclusiones registradas hasta ahora "
         "son válidas; vuelve a escanear para el resto."
     )
-    yield ScanFinished(len(scan.findings), limit)
+    yield ScanFinished(len(scan.findings), limit, usage.to_dict())
 
 
 def _absorb(
@@ -377,6 +390,14 @@ def _summary(outcome: ToolOutcome) -> str:
     if isinstance(summary, str):
         return summary
     return _clip(outcome.text or ("Hecho" if outcome.ok else "Error"), MAX_SUMMARY)
+
+
+def _tone(outcome: ToolOutcome) -> str:
+    if not outcome.ok:
+        return "error"
+    if outcome.data and outcome.data.get("exists") is False:
+        return "neutral"
+    return "ok"
 
 
 def _tool_result(tool_use_id: str, outcome: ToolOutcome) -> dict[str, Any]:

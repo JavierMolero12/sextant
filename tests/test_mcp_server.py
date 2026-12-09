@@ -125,6 +125,11 @@ async def test_check_drift_summary_lists_the_addresses():
     assert data["count"] == 2
     assert data["summary"] == "2 recursos distintos: aws_security_group.web, aws_security_group.db"
 
+    one = json.dumps({"resource_drift": [item("web")]})
+    async with Client(server_with(runner=FakeRunner(plan_code=2, show_stdout=one))) as client:
+        result = await client.call_tool("check_drift", {})
+    assert json.loads(text_of(result))["summary"] == "1 recurso distinto: aws_security_group.web"
+
 
 async def test_hours_zero_is_rejected_not_replaced_by_the_default():
     cloud = FakeCloudTrail()

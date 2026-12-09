@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqueta A · Carta náutica</title>
+<!-- Maqueta desechable. Fuentes de sustitución de Windows; la versión final llevaría fuentes libres (OFL) en static/fonts. -->
+<style>
+:root {
+  --paper: #f3eee3;
+  --paper-2: #ebe4d4;
+  --ink: #15243b;
+  --ink-2: #3f4d63;
+  --ink-3: #6b7486;
+  --rule: #c9bfa8;
+  --grid: rgba(21, 36, 59, .055);
+  --brass: #9a7328;
+  --brass-2: #c9a45a;
+
+  --r-alto: #a8361b;   --r-alto-bg: #f2ddd2;
+  --r-legit: #2d6152;  --r-legit-bg: #dbe7dd;
+  --r-duda: #8a5d0f;   --r-duda-bg: #f1e3c3;
+  --r-bajo: #4f5b6e;   --r-bajo-bg: #e2e0d8;
+  --add: #2d6152; --add-bg: #dfe9df;
+  --del: #a8361b; --del-bg: #f4e0d7;
+
+  --f-title: "Sitka Heading", "Sitka", Constantia, Georgia, serif; /* final: Fraunces (OFL) */
+  --f-text: Constantia, "Sitka Text", Georgia, serif;               /* final: Source Serif 4 (OFL) */
+  --f-ui: Bahnschrift, "Segoe UI", sans-serif;                      /* final: IBM Plex Sans Condensed (OFL) */
+  --f-mono: "Cascadia Mono", Consolas, monospace;                   /* final: IBM Plex Mono (OFL) */
+
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 20px; --s5: 32px; --s6: 52px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--ink); font: 16px/1.55 var(--f-text);
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 100% 28px,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 28px 100%,
+    var(--paper);
+}
+code, .mono { font-family: var(--f-mono); font-size: .8em; overflow-wrap: anywhere; }
+
+/* cabecera: el rumbo del instrumento */
+.top { border-bottom: 2px solid var(--ink); background: var(--paper); }
+.top-in { max-width: 1240px; margin: 0 auto; padding: var(--s3) var(--s4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); }
+.brand { display: flex; align-items: baseline; gap: var(--s3); }
+.brand b { font: 600 26px/1 var(--f-title); letter-spacing: .01em; }
+.brand span { font: 13px var(--f-ui); color: var(--ink-3); letter-spacing: .08em; text-transform: uppercase; }
+.fix { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font: 14px var(--f-ui); color: var(--ink-2); margin-right: auto; }
+.fix dt { display: inline; color: var(--ink-3); }
+.fix dd { display: inline; margin: 0 0 0 4px; font-family: var(--f-mono); font-size: 13px; color: var(--ink); }
+.scan { font: 600 15px var(--f-ui); letter-spacing: .02em; padding: 9px 18px; border: 0; border-radius: 2px; background: var(--ink); color: var(--paper); cursor: pointer; }
+.demo { background: repeating-linear-gradient(-45deg, var(--brass-2) 0 10px, #d6b673 10px 20px); color: var(--ink); font: 600 14px var(--f-ui); }
+.demo div { max-width: 1240px; margin: 0 auto; padding: 6px var(--s4); }
+
+.page { max-width: 1240px; margin: 0 auto; padding: var(--s5) var(--s4) var(--s6); display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s5); align-items: start; }
+
+/* veredicto */
+.verdict { padding-bottom: var(--s4); border-bottom: 1px solid var(--rule); margin-bottom: var(--s4); }
+.kicker { font: 600 12px var(--f-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--brass); }
+.verdict h1 { font: 600 34px/1.15 var(--f-title); margin: var(--s1) 0 var(--s3); }
+.tally { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0 0 var(--s3); padding: 0; list-style: none; font: 15px var(--f-ui); }
+.tally li { display: flex; align-items: baseline; gap: 6px; }
+.tally b { font: 600 22px var(--f-title); }
+.verdict p { margin: var(--s2) 0 0; max-width: 68ch; }
+.cost { font: 13px var(--f-ui); color: var(--ink-3); margin-top: var(--s3) !important; }
+
+/* hallazgos */
+.finding { position: relative; background: var(--paper); border: 1px solid var(--rule); border-top: 3px solid var(--c); padding: var(--s4); margin-bottom: var(--s4); }
+.finding.alto { --c: var(--r-alto); --cb: var(--r-alto-bg); }
+.finding.bajo { --c: var(--r-bajo); --cb: var(--r-bajo-bg); }
+.f-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.risk { display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--f-ui); letter-spacing: .1em; text-transform: uppercase; color: var(--c); background: var(--cb); padding: 3px 9px; }
+.decision { font: 600 13px var(--f-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.f-head h2 { flex-basis: 100%; margin: var(--s2) 0 0; font: 500 20px var(--f-mono); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.change { margin: var(--s2) 0 0; font: 14px var(--f-mono); color: var(--ink-2); overflow-wrap: anywhere; }
+.change .arrow { color: var(--brass); padding: 0 6px; }
+.why { margin: var(--s3) 0 0; max-width: 70ch; }
+
+.evidence { margin: var(--s4) 0 0; border-top: 1px dashed var(--rule); }
+.evidence h3, .fix-box h3 { font: 600 12px var(--f-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); margin: var(--s3) 0 var(--s2); }
+.evidence ol { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s2); }
+.evidence li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--s3); font-size: 15px; }
+.src { font: 13px var(--f-ui); color: var(--brass); padding-top: 2px; }
+.evidence .ref { display: block; color: var(--ink-3); }
+
+.fix-box { margin-top: var(--s4); border-top: 1px dashed var(--rule); }
+.diff { margin: 0; background: #fbf8f1; border: 1px solid var(--rule); font: 13px/1.5 var(--f-mono); overflow-x: auto; padding: var(--s2) 0; }
+.diff span { display: block; padding: 0 var(--s3); white-space: pre; }
+.diff .add { background: var(--add-bg); color: var(--add); }
+.diff .meta { color: var(--ink-3); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin-top: var(--s3); font: 14px var(--f-ui); }
+.btn { font: 600 15px var(--f-ui); padding: 8px 16px; border: 1.5px solid var(--ink); background: transparent; color: var(--ink); border-radius: 2px; }
+.track { list-style: none; margin: var(--s3) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0; font: 14px var(--f-ui); }
+.track li { flex: 1 1 140px; padding: var(--s2) var(--s3) var(--s2) 0; border-top: 3px solid var(--r-legit); color: var(--ink-2); }
+.track li b { display: block; color: var(--ink); }
+.track li.wait { border-top-color: var(--rule); }
+
+/* pasos: escala graduada */
+.steps { position: sticky; top: var(--s4); }
+.steps h2 { font: 600 12px var(--f-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 var(--s3); }
+.scale { list-style: none; margin: 0; padding: 0 0 0 var(--s5); position: relative;
+  background: repeating-linear-gradient(var(--ink) 0 1px, transparent 1px 8px) 10px 0 / 6px 100% no-repeat; }
+.scale::before { content: ""; position: absolute; left: 18px; top: 0; bottom: 0; width: 1px; background: var(--ink); }
+.scale li { position: relative; padding: 0 0 var(--s3); }
+.scale li::before { content: attr(data-n); position: absolute; left: calc(-1 * var(--s5) - 4px); top: 2px; width: 24px; text-align: right; font: 600 11px var(--f-mono); color: var(--ink); background: var(--paper); }
+.scale b { font: 600 15px var(--f-ui); display: block; }
+.scale span { font-size: 14px; color: var(--ink-2); display: block; overflow-wrap: anywhere; }
+.scale .neutral b::after { content: " · sin resultado"; font-weight: 400; color: var(--ink-3); }
+
+@media (max-width: 1000px) {
+  .page { grid-template-columns: minmax(0, 1fr); padding-top: var(--s4); }
+  .steps { position: static; }
+}
+@media (max-width: 560px) {
+  .verdict h1 { font-size: 26px; }
+  .finding { padding: var(--s3); }
+  .evidence li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .f-head h2 { font-size: 17px; }
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <div class="brand"><b>sextant</b><span>informe de drift</span></div>
+  <dl class="fix"><div><dt>cuenta</dt><dd>…9012</dd></div><div><dt>región</dt><dd>eu-north-1</dd></div><div><dt>último escaneo</dt><dd>hace 23 s</dd></div></dl>
+  <button class="scan">Escanear ahora</button>
+</div></header>
+<div class="demo"><div>Demostración: datos grabados. No se llama a AWS, GitHub ni Anthropic.</div></div>
+
+<main class="page">
+<section>
+  <div class="verdict">
+    <div class="kicker">Situación</div>
+    <h1>AWS no coincide con el código en 2 recursos.</h1>
+    <ul class="tally">
+      <li><b>1</b> riesgo alto</li><li><b>1</b> riesgo bajo</li>
+    </ul>
+    <p>El puerto 22 de <code>aws_security_group.web</code> está abierto a Internet: revisa la propuesta. La etiqueta del bucket solo se informa.</p>
+    <p class="cost">Coste del escaneo: 0,08 US$ · 10 llamadas al modelo · 116.880 tokens. Cifras ilustrativas de la demostración.</p>
+  </div>
+
+  <article class="finding alto">
+    <div class="f-head">
+      <span class="risk">▲ Riesgo alto</span><span class="decision">Revertir</span>
+      <h2>aws_security_group.web</h2>
+    </div>
+    <p class="change">ingress: [] <span class="arrow">→</span> TCP 22 desde 0.0.0.0/0</p>
+    <p class="why">Alguien abrió a mano el puerto 22 a todo Internet con la CLI. El código no declara esa regla y el último commit es anterior al cambio. El grupo no está conectado a nada: el riesgo es latente, pero el puerto es sensible.</p>
+    <div class="evidence"><h3>Pruebas</h3><ol>
+      <li><span class="src">CloudTrail</span><div>AuthorizeSecurityGroupIngress desde la CLI, rol AccountFullAccessRole, hace 6 min <span class="ref mono">5e175684-7800-44c3-8cbf-76f531f6b416</span></div></li>
+      <li><span class="src">Exposición</span><div>Sin interfaces de red: riesgo latente <span class="ref mono">sg-0abc123def4567890</span></div></li>
+      <li><span class="src">Git</span><div>Último commit de envs/demo, anterior al cambio <span class="ref mono">d4bb164</span></div></li>
+    </ol></div>
+    <div class="fix-box"><h3>Propuesta · fichero nuevo</h3>
+<pre class="diff"><span class="meta">+++ guardrails/no-ssh-from-internet.yaml</span><span class="add">+id: no-ssh-from-internet</span><span class="add">+kind: deny_security_group_ingress</span><span class="add">+ports: [22]</span><span class="add">+cidrs: ["0.0.0.0/0", "::/0"]</span><span class="add">+message: No se permite abrir SSH (puerto 22) a Internet. Usa una IP concreta o un bastión.</span></pre>
+      <div class="actions"><span>PR #101 simulado: en la demostración no existe en GitHub.</span></div>
+      <ol class="track">
+        <li><b>Aprobado</b>Fusionado por una persona</li>
+        <li><b>Aplicado</b>La CI aplicó eec2fea</li>
+        <li><b>Resuelto</b>AWS vuelve a coincidir</li>
+      </ol>
+    </div>
+  </article>
+
+  <article class="finding bajo">
+    <div class="f-head">
+      <span class="risk">○ Riesgo bajo</span><span class="decision">Solo informar</span>
+      <h2>aws_s3_bucket.datos</h2>
+    </div>
+    <p class="change">tags.owner: equipo-a <span class="arrow">→</span> equipo-b</p>
+    <p class="why">La etiqueta cambió desde la consola. No afecta a la seguridad ni al coste; el próximo apply la devolverá a su valor del código.</p>
+    <div class="evidence"><h3>Pruebas</h3><ol>
+      <li><span class="src">CloudTrail</span><div>PutBucketTagging desde la consola, hace 9 min <span class="ref mono">9b2d7c1e-4f3a-4e8b-a6d5-2c1f0e9d8b7a</span></div></li>
+    </ol></div>
+  </article>
+</section>
+
+<aside class="steps">
+  <h2>Recorrido del agente</h2>
+  <ol class="scale">
+    <li data-n="01"><b>Comprobar drift</b><span>2 recursos distintos</span></li>
+    <li data-n="02"><b>Buscar en CloudTrail</b><span>1 cambio: rol AccountFullAccessRole · sesión 04581448…74ff</span></li>
+    <li data-n="03"><b>Ver a qué está conectado</b><span>A nada: riesgo latente</span></li>
+    <li data-n="04"><b>Revisar historial de Git</b><span>Último cambio: d4bb164</span></li>
+    <li data-n="05" class="neutral"><b>Leer código</b><span>El fichero aún no existe: se propondrá nuevo</span></li>
+    <li data-n="06"><b>Proponer arreglo</b><span>guardrails/no-ssh-from-internet.yaml</span></li>
+    <li data-n="07"><b>Registrar conclusión</b><span>alto · revertir</span></li>
+    <li data-n="08"><b>Buscar en CloudTrail</b><span>1 cambio desde la consola</span></li>
+    <li data-n="09"><b>Registrar conclusión</b><span>bajo · informar</span></li>
+  </ol>
+</aside>
+</main>
+</body>
+</html>

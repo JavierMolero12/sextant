@@ -11,7 +11,7 @@ import dataclasses
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, aclosing, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, aclosing, asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +38,8 @@ from sextant.agent import (
 )
 from sextant.aws import guard_aws
 from sextant.config import Settings, load_settings
+from sextant.demo import DEMO_ACCOUNT_HINT, DemoFollow, DemoLLM, DemoToolBox
+from sextant.display import mask_account_ids
 from sextant.findings import finding_to_dict
 from sextant.followup import watch_fix
 from sextant.github import GitHubClient
@@ -77,6 +79,17 @@ def default_follow_deps(settings: Settings) -> FollowDeps:
     )
 
 
+def demo_follow_deps(pace: float) -> FollowDeps:
+    """The follow-up of a demo PR: simulated, a little faster than the real one."""
+    follow = DemoFollow()
+    return FollowDeps(
+        get_pr=follow.get_pr,
+        get_runs=follow.get_runs,
+        get_drift_addresses=follow.get_drift_addresses,
+        poll_seconds=pace * 2,
+    )
+
+
 def default_account_lookup(settings: Settings) -> Callable[[], str | None]:
     """Last 4 digits of the AWS account (read-only profile), or None if AWS cannot say."""
 
@@ -94,8 +107,12 @@ def default_account_lookup(settings: Settings) -> Callable[[], str | None]:
 
 
 def sse(event: str, data: dict[str, Any]) -> str:
-    """One Server-Sent Event. json.dumps never writes a newline, so `data:` fits on one line."""
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    """One Server-Sent Event. json.dumps never writes a newline, so `data:` fits on one line.
+
+    Every event goes through here, so this is where account ids are hidden: whatever a tool
+    returned or the model wrote, the page only ever gets «…» and the last 4 digits."""
+    payload = json.dumps(mask_account_ids(data), ensure_ascii=False)
+    return f"event: {event}\ndata: {payload}\n\n"
 
 
 def _proposal_for(address: str, proposals: dict[str, Proposal]) -> Proposal | None:
@@ -131,10 +148,8 @@ def agent_event_to_sse(event: AgentEvent, scan: Scan) -> str:
             )
         case ScanFinished():
             finished_at = datetime.now(UTC).isoformat()
-            return sse(
-                "scan_finished",
-                {"count": event.count, "text": event.text, "finished_at": finished_at},
-            )
+            data = {"count": event.count, "text": event.text, "finished_at": finished_at}
+            return sse("scan_finished", {**data, "usage": event.usage})
         case AgentError():
             return sse("error", {"message": event.message})
 
@@ -145,19 +160,28 @@ def create_app(
     llm_factory: Callable[[], Any] | None = None,
     follow_deps: FollowDeps | None = None,
     account_lookup: Callable[[], str | None] | None = None,
+    demo_pace: float = 0.6,
 ) -> FastAPI:
+    """`demo_pace` is the pause, in seconds, between the steps of a demo scan (0 in tests)."""
     settings = settings or load_settings()
     make_llm = llm_factory or (lambda: anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key))
     follow = follow_deps or default_follow_deps(settings)
     lookup_account = account_lookup or default_account_lookup(settings)
+    if settings.demo:
+        # The whole server is a demo: no MCP server, no AWS account, no key needed.
+        toolbox_factory = lambda: nullcontext(DemoToolBox())
+        lookup_account = lambda: DEMO_ACCOUNT_HINT
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # One MCP server for the whole life of the app, not one per scan.
         async with toolbox_factory() as toolbox:
             app.state.toolbox = toolbox
-            app.state.llm = make_llm() if settings.anthropic_api_key else None
+            app.state.llm = make_llm() if settings.anthropic_api_key and not settings.demo else None
+            app.state.demo_toolbox = DemoToolBox()  # answers ?demo=1 scans and their PRs
             app.state.scan = Scan()
+            app.state.scan_is_demo = False
+            app.state.scan_started_at = None  # None until the first scan of this server
             app.state.scan_lock = asyncio.Lock()  # one scan at a time
             app.state.pr_lock = asyncio.Lock()  # two clicks at once still open one PR
             try:
@@ -184,6 +208,11 @@ def create_app(
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
 
+    @app.get("/como-funciona", include_in_schema=False)
+    def explainer() -> FileResponse:
+        # The 3D tour lives on its own page, so the report never loads Three.js.
+        return FileResponse(STATIC_DIR / "como-funciona.html")
+
     @app.get("/api/info")
     def info() -> dict[str, Any]:
         # A plain def: FastAPI runs it in a worker thread, because the AWS call blocks.
@@ -192,17 +221,30 @@ def create_app(
             "region": settings.aws_region,
             "model": settings.model,
             "infra_repo": settings.infra_repo,
+            "demo": settings.demo,
+        }
+
+    @app.get("/api/scan/latest")
+    def latest_scan() -> dict[str, Any]:
+        # The page compares this id with the one it shows, to warn that its report is old.
+        started = app.state.scan_started_at
+        return {
+            "scan_id": app.state.scan.id if started else None,
+            "started_at": started,
+            "running": app.state.scan_lock.locked(),
+            "demo": app.state.scan_is_demo,
         }
 
     @app.post("/api/scan")
-    async def scan() -> StreamingResponse:
+    async def scan(demo: bool = False) -> StreamingResponse:
         if app.state.scan_lock.locked():
             raise HTTPException(409, "Ya hay un escaneo en marcha")
-        return StreamingResponse(scan_stream(), media_type="text/event-stream", headers=SSE_HEADERS)
+        stream = scan_stream(demo or settings.demo)
+        return StreamingResponse(stream, media_type="text/event-stream", headers=SSE_HEADERS)
 
-    async def scan_stream() -> AsyncIterator[str]:
+    async def scan_stream(demo: bool) -> AsyncIterator[str]:
         lock = app.state.scan_lock
-        if not settings.anthropic_api_key:
+        if not demo and not settings.anthropic_api_key:
             yield sse("error", {"message": "Falta ANTHROPIC_API_KEY en .env"})
         elif lock.locked():  # another scan slipped in between the check and this stream
             yield sse("error", {"message": "Ya hay un escaneo en marcha"})
@@ -211,10 +253,15 @@ def create_app(
             # If the browser goes away, the lock is released here as well.
             async with lock:
                 scan = app.state.scan = Scan()  # a new scan replaces the previous one
+                app.state.scan_is_demo = demo
+                started_at = app.state.scan_started_at = datetime.now(UTC).isoformat()
+                started = {"scan_id": scan.id, "started_at": started_at, "demo": demo}
+                yield sse("scan_started", started)
+                # A demo goes through the same loop, with the recorded tools and model.
                 events = run_scan(
                     scan,
-                    app.state.toolbox,
-                    app.state.llm,
+                    app.state.demo_toolbox if demo else app.state.toolbox,
+                    DemoLLM(settings.model, demo_pace) if demo else app.state.llm,
                     settings.model,
                     settings.max_steps,
                 )
@@ -229,7 +276,8 @@ def create_app(
 
     @app.post("/api/proposals/{proposal_id}/pull-request")
     async def open_pull_request(proposal_id: str) -> dict[str, Any]:
-        if not settings.github_token:
+        demo = app.state.scan_is_demo  # a demo PR is simulated: it never reaches GitHub
+        if not demo and not settings.github_token:
             raise HTTPException(400, "Falta GITHUB_TOKEN en .env")
         proposal = app.state.scan.proposals.get(proposal_id)
         if proposal is None:
@@ -241,7 +289,8 @@ def create_app(
             if proposal.pr is None:
                 # The stored proposal, never data from the browser: what was reviewed is
                 # exactly what goes to GitHub.
-                outcome = await app.state.toolbox.call(
+                toolbox = app.state.demo_toolbox if demo else app.state.toolbox
+                outcome = await toolbox.call(
                     "open_pull_request",
                     {
                         "file_path": proposal.file_path,
@@ -272,14 +321,15 @@ def create_app(
         )
 
     async def follow_stream(number: int, address: str) -> AsyncIterator[str]:
+        deps = demo_follow_deps(demo_pace) if app.state.scan_is_demo else follow
         updates = watch_fix(
             number,
             address,
-            follow.get_pr,
-            follow.get_runs,
-            follow.get_drift_addresses,
-            poll_seconds=follow.poll_seconds,
-            timeout_seconds=follow.timeout_seconds,
+            deps.get_pr,
+            deps.get_runs,
+            deps.get_drift_addresses,
+            poll_seconds=deps.poll_seconds,
+            timeout_seconds=deps.timeout_seconds,
         )
         try:
             async with aclosing(updates):

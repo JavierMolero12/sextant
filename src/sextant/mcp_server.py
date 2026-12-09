@@ -21,6 +21,7 @@ from sextant.terraform import (
     DriftCheckError,
     Runner,
     drift_item_to_dict,
+    drift_summary,
     run_drift_check,
     subprocess_runner,
 )
@@ -82,15 +83,10 @@ def build_server(
 
         def run() -> Result:
             items = run_drift_check(settings, drift_runner)
-            if items:
-                addresses = ", ".join(i.address for i in items)
-                summary = f"{len(items)} recursos distintos: {addresses}"
-            else:
-                summary = "Sin diferencias entre el código y AWS"
             return {
                 "drift": [drift_item_to_dict(i) for i in items],
                 "count": len(items),
-                "summary": summary,
+                "summary": drift_summary(items),
             }
 
         return guarded(run)
@@ -118,7 +114,8 @@ def build_server(
     @server.tool(title="Leer código", annotations=READ_ONLY)
     def read_terraform_file(path: str) -> Result:
         """Current content of a file of the sextant-infra repository, for example
-        envs/demo/main.tf. Read it before proposing a fix."""
+        envs/demo/main.tf. Read it before proposing a fix. If the file does not exist yet,
+        the result says exists=false; that is a normal answer, and you can propose it as new."""
         return guarded(lambda: infra.read_terraform_file(path, github()))
 
     @server.tool(title="Revisar historial de Git", annotations=READ_ONLY)

@@ -29,8 +29,17 @@ def _params(**extra):
     return {"Filters": [{"Name": "group-id", "Values": [SG]}], **extra}
 
 
+def _exists(stubber, group_id=SG):
+    stubber.add_response(
+        "describe_security_groups",
+        {"SecurityGroups": [{"GroupId": group_id}]},
+        {"GroupIds": [group_id]},
+    )
+
+
 def _run(ec2, responses, group_id=SG):
     with Stubber(ec2) as stubber:
+        _exists(stubber, group_id)
         for expected, response in responses:
             stubber.add_response("describe_network_interfaces", response, expected)
         result = get_security_group_usage(group_id, ec2)
@@ -80,7 +89,7 @@ def test_association_without_public_ip_is_not_public(ec2):
 
     assert result["interfaces"] == [{"id": "eni-0aaa1111", "description": "NAT", "public_ip": None}]
     assert result["exposure"] == "interna"
-    assert result["summary"] == "Conectado a 1 interfaces sin IP pública"
+    assert result["summary"] == "Conectado a 1 interfaz sin IP pública"
 
 
 def test_counts_all_and_public_interfaces(ec2):
@@ -139,3 +148,19 @@ def test_paginates(ec2):
     assert result["interfaces"][1]["public_ip"] == "198.51.100.7"
     assert result["exposure"] == "inmediata"
     assert result["summary"] == ("Conectado a 2 interfaces, 1 con IP pública: exposición inmediata")
+
+
+def test_a_group_that_does_not_exist_is_an_error_not_latent(ec2):
+    # describe_network_interfaces with an unknown id returns an empty list, which would read as
+    # "attached to nothing": a false conclusion that looks like evidence.
+    with Stubber(ec2) as stubber:
+        stubber.add_client_error(
+            "describe_security_groups",
+            service_error_code="InvalidGroup.NotFound",
+            service_message=f"The security group '{SG}' does not exist",
+            expected_params={"GroupIds": [SG]},
+        )
+        with pytest.raises(ValueError) as exc:
+            get_security_group_usage(SG, ec2)
+        stubber.assert_no_pending_responses()
+    assert str(exc.value) == f"El grupo de seguridad {SG} no existe en eu-north-1"

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Cómo funciona · sextant</title>
+  <meta name="description" content="Cómo sextant detecta, investiga y propone arreglos para el drift entre Terraform y AWS, en seis pasos.">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/como-funciona.css">
+</head>
+<body class="explainer">
+  <header class="top">
+    <p class="brand"><span class="brand-mark" aria-hidden="true"></span>sextant</p>
+    <nav class="nav" aria-label="Secciones">
+      <a class="nav-link" href="/">Informe</a>
+      <a class="nav-link" href="/como-funciona" aria-current="page">Cómo funciona</a>
+    </nav>
+  </header>
+
+  <main class="tour">
+    <div class="stage" id="stage">
+      <!-- The 2D version: shown when there is no WebGL, and the base the 3D scene replaces. -->
+      <svg class="plan2d" id="plan2d" viewBox="0 0 800 510" role="img" aria-labelledby="plan2d-title">
+        <title id="plan2d-title">Esquema de sextant: la cuenta de AWS con el grupo de seguridad web y CloudTrail, el agente en medio, el repositorio sextant-infra, el Pull Request, la CI y una persona</title>
+        <defs>
+          <marker id="m-read" class="m-read" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z"/></marker>
+          <marker id="m-act" class="m-act" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z"/></marker>
+          <marker id="m-break" class="m-break" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z"/></marker>
+          <marker id="m-apply" class="m-apply" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z"/></marker>
+        </defs>
+        <g class="legend" aria-hidden="true">
+          <line class="read" x1="30" y1="36" x2="62" y2="36"/><text x="70" y="40">solo lectura</text>
+          <line x1="190" y1="36" x2="222" y2="36"/><text x="230" y="40">acción de una persona o de la CI</text>
+        </g>
+        <g class="beams">
+          <line data-beam="manual" class="break" x1="384" y1="410" x2="244" y2="232"/>
+          <line data-beam="click" x1="400" y1="402" x2="400" y2="290"/>
+          <line data-beam="read-aws" class="read" x1="352" y1="236" x2="246" y2="210"/>
+          <line data-beam="read-trail" class="read" x1="360" y1="264" x2="246" y2="316"/>
+          <line data-beam="read-git" class="read" x1="444" y1="224" x2="514" y2="182"/>
+          <line data-beam="open-pr" x1="440" y1="262" x2="514" y2="300"/>
+          <line data-beam="ci-comment" x1="634" y1="315" x2="614" y2="315"/>
+          <line data-beam="merge" x1="418" y1="420" x2="540" y2="356"/>
+          <path data-beam="apply" class="apply" d="M772 315C800 40 150 40 150 164"/>
+        </g>
+        <g class="piece" data-piece="aws"><rect x="30" y="110" width="280" height="290"/><text x="46" y="136">Cuenta de AWS</text></g>
+        <g class="piece" data-piece="sg"><rect x="60" y="170" width="180" height="70"/><text x="76" y="198">Grupo de seguridad</text><text x="76" y="222" class="mono">web</text></g>
+        <g class="piece" data-piece="trail"><rect x="60" y="280" width="180" height="90"/><text x="76" y="306">CloudTrail</text><text x="76" y="330" class="small">quién · cuándo</text><text x="76" y="350" class="small">desde dónde</text></g>
+        <g class="piece" data-piece="agent"><circle cx="400" cy="240" r="46"/><text x="400" y="236" text-anchor="middle">Agente</text><text x="400" y="256" text-anchor="middle" class="small">sextant</text></g>
+        <g class="piece" data-piece="repo"><rect x="520" y="110" width="250" height="100"/><text x="536" y="136">Repositorio Terraform</text><text x="536" y="160" class="mono">sextant-infra</text><text x="536" y="184" class="small">envs/demo · guardrails</text></g>
+        <g class="piece" data-piece="pr"><rect x="520" y="280" width="92" height="72"/><text x="534" y="308">Pull</text><text x="534" y="330">Request</text></g>
+        <g class="piece" data-piece="ci"><rect x="636" y="280" width="134" height="72"/><text x="652" y="308">CI</text><text x="652" y="330" class="small">plan · guardrails</text></g>
+        <g class="piece" data-piece="person"><circle cx="400" cy="420" r="14"/><rect x="380" y="438" width="40" height="40"/><text x="400" y="500" text-anchor="middle">Persona</text></g>
+        <g class="tags" aria-hidden="true">
+          <text x="400" y="180" text-anchor="middle">sextant-readonly · solo lectura</text>
+          <text x="770" y="270" text-anchor="end">sextant-ci-plan · solo lectura</text>
+          <text x="770" y="372" text-anchor="end">sextant-ci-apply · escrituras acotadas</text>
+          <text x="370" y="462" text-anchor="end">sextant-admin · administrador</text>
+        </g>
+      </svg>
+      <p class="stage-note" id="stage-note" hidden>Vista en 2D: este navegador no tiene WebGL.</p>
+    </div>
+
+    <section class="story" aria-labelledby="story-title">
+      <h1 class="caps" id="story-title">Cómo funciona sextant</h1>
+      <p class="intro">sextant vigila que la infraestructura real de AWS coincida con su código Terraform. Cuando alguien cambia algo a mano, lo detecta, investiga quién y por qué, y propone el arreglo como un Pull Request. Nunca cambia AWS por su cuenta.</p>
+
+      <div class="progress" role="progressbar" aria-label="Progreso del recorrido" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1" id="progress">
+        <span class="progress-bar" id="progress-bar"></span>
+      </div>
+      <p class="progress-text" id="progress-text">Paso 1 de 6</p>
+
+      <ol class="steps" id="steps">
+        <li class="step" id="paso-1">
+          <h2 class="step-title"><span class="step-n">1.</span> Romper</h2>
+          <p>Alguien abre a mano el puerto 22 (SSH) a todo Internet en el grupo de seguridad <code>web</code>. Desde ese momento AWS ya no coincide con lo que dice el código.</p>
+        </li>
+        <li class="step" id="paso-2">
+          <h2 class="step-title"><span class="step-n">2.</span> Detectar</h2>
+          <p>Pulsas «Escanear ahora». El agente ejecuta un <code>terraform plan</code> de solo lectura y compara AWS con el repositorio: aparece la regla que el código no declara.</p>
+        </li>
+        <li class="step" id="paso-3">
+          <h2 class="step-title"><span class="step-n">3.</span> Investigar</h2>
+          <p>CloudTrail dice quién hizo el cambio, cuándo y desde dónde. El agente comprueba a qué está conectado el grupo (si el riesgo es inmediato o latente) y revisa el historial de Git para saber si fue un cambio deliberado.</p>
+        </li>
+        <li class="step" id="paso-4">
+          <h2 class="step-title"><span class="step-n">4.</span> Proponer</h2>
+          <p>El agente prepara el arreglo y tú lo revisas. Solo cuando una persona pulsa «Abrir Pull Request», el backend lo abre, con los ficheros permitidos. La CI comenta el plan y comprueba las protecciones.</p>
+        </li>
+        <li class="step" id="paso-5">
+          <h2 class="step-title"><span class="step-n">5.</span> Fusionar</h2>
+          <p>Una persona fusiona el PR. La CI ejecuta el <code>apply</code> y AWS vuelve a coincidir con el código. sextant sigue el PR hasta comprobarlo.</p>
+        </li>
+        <li class="step" id="paso-6">
+          <h2 class="step-title"><span class="step-n">6.</span> Las cuatro identidades</h2>
+          <p>Cada pieza entra en AWS con su propia identidad y solo con los permisos que necesita:</p>
+          <ul class="ids">
+            <li><code>sextant-readonly</code>: el agente. Solo lectura.</li>
+            <li><code>sextant-ci-plan</code>: la CI del plan, en cada PR. Solo lectura.</li>
+            <li><code>sextant-ci-apply</code>: la CI del apply, en <code>main</code>. Escrituras acotadas.</li>
+            <li><code>sextant-admin</code>: el administrador, una persona.</li>
+          </ul>
+          <p class="key"><b>El modelo nunca escribe ni fusiona.</b> Lee, explica y propone; los cambios los decide y los fusiona una persona.</p>
+        </li>
+      </ol>
+
+      <div class="controls">
+        <button type="button" class="btn" id="prev">Anterior</button>
+        <button type="button" class="scan" id="next">Siguiente</button>
+      </div>
+      <p class="hint">También con las flechas ← → del teclado, o con los números 1 a 6.</p>
+    </section>
+  </main>
+
+  <p class="sr" id="announcer" aria-live="polite"></p>
+  <script type="module" src="/static/como-funciona.js"></script>
+</body>
+</html>

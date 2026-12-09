@@ -1,6 +1,15 @@
 import re
 
-from llm_fakes import ScriptedLLM, connection_error, reply, text, thinking, tool_use
+import pytest
+from llm_fakes import (
+    ScriptedLLM,
+    connection_error,
+    reply,
+    text,
+    thinking,
+    tool_use,
+    with_usage,
+)
 from toolbox_fakes import DRIFT_OK, FakeToolBox
 
 from sextant.agent import (
@@ -473,3 +482,51 @@ def test_system_prompt_points_to_resource_id_and_legitimo():
 def test_prompt_says_the_pr_is_public():
     assert "El PR es público" in SYSTEM_PROMPT
     assert "ARNs, ids de cuenta, IPs ni emails" in SYSTEM_PROMPT
+
+
+async def test_each_step_has_a_tone_for_the_page():
+    """ok in green, error in red, and a normal "not there yet" answer in neutral."""
+    missing = ToolOutcome(
+        ok=True,
+        data={
+            "path": "guardrails/no-ssh.yaml",
+            "exists": False,
+            "content": None,
+            "summary": "El fichero aún no existe: guardrails/no-ssh.yaml",
+        },
+        text="{}",
+    )
+    llm = ScriptedLLM(
+        call("check_drift"),
+        call("read_terraform_file", {"path": "guardrails/no-ssh.yaml"}, id="toolu_2"),
+        call("open_pull_request", {}, id="toolu_3"),
+        reply(text("Hecho.")),
+    )
+    toolbox = FakeToolBox(check_drift=DRIFT_OK, read_terraform_file=missing)
+    events = await run(Scan(), toolbox, llm)
+
+    tones = [e.tone for e in events if isinstance(e, StepFinished)]
+    assert tones == ["ok", "neutral", "error"]
+
+
+async def test_the_scan_reports_its_tokens_and_cost():
+    llm = ScriptedLLM(
+        with_usage(call("check_drift"), 1_000_000, 0),
+        with_usage(reply(text("No hay diferencias.")), 0, 100_000),
+    )
+    events = await run(Scan(), FakeToolBox(check_drift=DRIFT_OK), llm)
+
+    usage = events[-1].usage
+    assert (usage["input_tokens"], usage["output_tokens"], usage["requests"]) == (
+        1_000_000,
+        100_000,
+        2,
+    )
+    assert usage["cost_usd"] == pytest.approx(2.0 + 1.0)  # Sonnet 5.5: 2 USD in, 10 out per 1M
+
+
+async def test_a_scan_cut_by_the_step_limit_still_reports_its_usage():
+    llm = ScriptedLLM(with_usage(call("check_drift"), 10, 5))
+    events = await run(Scan(), FakeToolBox(check_drift=DRIFT_OK), llm, max_steps=1)
+
+    assert events[-1].usage["input_tokens"] == 10
