@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "sextant-web",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "sextant.web"],
+      "port": 8765,
+      "env": { "PYTHONPATH": "src" }
+    },
+    {
+      "name": "sextant-web-demo",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "sextant.web"],
+      "port": 8765,
+      "env": { "PYTHONPATH": "src", "SEXTANT_DEMO": "1" }
+    }
+  ]
+}

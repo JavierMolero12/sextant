@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+
+# Demo recordings (large binaries; may show part of the AWS account id)
+video/

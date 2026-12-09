@@ -1,0 +1,105 @@
+/* «Cómo funciona»: a stage (the 3D scene, or the 2D plan without WebGL) and the six steps beside it.
+   Loaded only by como-funciona.html; the tokens come from styles.css. */
+
+body.explainer { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+.explainer .top .nav { margin-left: auto; }
+
+.tour { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 0; }
+
+/* -- stage ------------------------------------------------------------------------------------ */
+.stage { position: relative; min-height: 460px; overflow: hidden; border-right: 1px solid var(--line);
+  background: radial-gradient(ellipse at 50% 40%, var(--bg-2), var(--bg) 70%); }
+.stage .scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stage.is-3d .plan2d { display: none; }
+.stage-note { position: absolute; left: var(--s4); bottom: var(--s3); margin: 0; font: 12px/1.4 var(--f-mono); color: var(--text-3); }
+
+.labels { position: absolute; inset: 0; pointer-events: none; }
+.label { position: absolute; left: 0; top: 0; padding: 3px 7px 4px; border: 1px solid var(--line); background: var(--bg);
+  white-space: nowrap; will-change: transform; }
+.label .name { display: block; font: 600 12.5px/1.2 var(--f-title); letter-spacing: .12em; text-transform: uppercase; color: var(--text); }
+.label .sub { display: block; font: 11.5px/1.35 var(--f-mono); color: var(--text-2); }
+.label.on { border-color: var(--signal); }
+.label.off { opacity: 0; }
+.label.hidden { opacity: 0; }
+.legend3d { position: absolute; left: var(--s4); top: var(--s3); display: flex; gap: var(--s4); margin: 0; padding: 0; list-style: none;
+  font: 12px/1.4 var(--f-text); color: var(--text-2); }
+.legend3d li { display: flex; align-items: center; gap: var(--s2); }
+.legend3d i { width: 26px; height: 0; border-top: 2px solid var(--text-2); }
+.legend3d i.read { border-top: 3px dotted var(--legit); }
+
+/* -- 2D plan ---------------------------------------------------------------------------------- */
+.plan2d { display: block; width: 100%; height: 100%; padding: var(--s4); }
+.plan2d text { font: 600 16px var(--f-title); letter-spacing: .08em; text-transform: uppercase; fill: var(--text-2); }
+.plan2d text.small { font: 13px var(--f-text); letter-spacing: 0; text-transform: none; }
+.plan2d text.mono { font: 14px var(--f-mono); letter-spacing: 0; text-transform: none; }
+.plan2d .piece rect, .plan2d .piece circle { fill: var(--bg-2); stroke: var(--line); stroke-width: 1.5; }
+.plan2d [data-piece="aws"] > rect { fill: none; }
+.plan2d .piece.on rect, .plan2d .piece.on circle { stroke: var(--signal); stroke-width: 2; }
+.plan2d [data-piece="aws"].on > rect { stroke-width: 1.5; }
+.plan2d .piece.on text { fill: var(--text); }
+.plan2d .piece.off { opacity: .38; }
+.plan2d .drift[data-piece="sg"] rect { stroke: var(--alto); fill: var(--alto-bg); }
+.plan2d .fixed[data-piece="sg"] rect { stroke: var(--legit); fill: var(--legit-bg); }
+
+.plan2d .beams > *, .plan2d .legend line { fill: none; stroke: var(--text-2); stroke-width: 2; marker-end: url(#m-act); }
+.plan2d .legend line { marker-end: none; }
+.plan2d .read { stroke: var(--legit) !important; stroke-dasharray: 1 6; stroke-linecap: round; stroke-width: 3 !important; marker-end: url(#m-read) !important; }
+.plan2d .legend .read { marker-end: none !important; }
+.plan2d .beams .break { stroke: var(--alto); marker-end: url(#m-break); }
+.plan2d .beams .apply { stroke: var(--signal); marker-end: url(#m-apply); }
+.plan2d .legend text { font: 13px var(--f-text); letter-spacing: 0; text-transform: none; fill: var(--text-2); }
+.plan2d .m-read path { fill: var(--legit); }
+.plan2d .m-act path { fill: var(--text-2); }
+.plan2d .m-break path { fill: var(--alto); }
+.plan2d .m-apply path { fill: var(--signal); }
+.plan2d.live .beams > :not(.on) { display: none; }
+.plan2d .tags text { font: 12.5px var(--f-mono); letter-spacing: 0; text-transform: none; fill: var(--signal); }
+.plan2d.live:not(.show-tags) .tags { display: none; }
+
+/* -- the steps -------------------------------------------------------------------------------- */
+.story { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5) var(--s5) var(--s4); min-width: 0; }
+.story h1 { margin: 0; }
+.intro { margin: 0; color: var(--text-2); }
+.progress { height: 4px; margin-top: var(--s3); background: var(--bg-3); }
+.progress-bar { display: block; height: 100%; width: 16.67%; background: var(--signal-fill); }
+.progress-text { margin: 0; font: 12px/1.4 var(--f-mono); color: var(--text-3); }
+
+.steps { margin: 0; padding: 0; list-style: none; }
+.step { padding: var(--s3) 0 var(--s4); border-top: 1px solid var(--line); }
+.step p { margin: var(--s2) 0 0; }
+.step-title { margin: 0; font: 700 30px/1.05 var(--f-title); letter-spacing: .02em; text-transform: uppercase; }
+.step-n { color: var(--signal); }
+.ids { margin: var(--s3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s2); }
+.ids li { padding-left: var(--s3); border-left: 2px solid var(--line); }
+.ids code { color: var(--signal); }
+.key { padding: var(--s2) var(--s3); border-left: 3px solid var(--signal); background: var(--duda-bg); }
+.js .step { display: none; }
+.js .step.is-current { display: block; }
+
+.controls { display: flex; gap: var(--s2); margin-top: auto; padding-top: var(--s3); }
+.controls .scan, .controls .btn { margin: 0; flex: 1; padding: 12px 16px; }
+.controls .btn { font: 700 14px/1 var(--f-title); letter-spacing: .12em; text-transform: uppercase; cursor: pointer; }
+.hint { margin: 0; font-size: 13px; color: var(--text-3); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .progress-bar { transition: width .4s ease; }
+  .plan2d .piece { transition: opacity .35s ease; }
+  .label { transition: opacity .35s ease, border-color .35s ease; }
+}
+
+@media (max-width: 1000px) {
+  .tour { grid-template-columns: minmax(0, 1fr); }
+  .stage { min-height: 0; height: min(62vw, 460px); border-right: 0; border-bottom: 1px solid var(--line); }
+  .story { padding: var(--s4) var(--s4) 0; }
+  .controls { position: sticky; bottom: 0; margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4); background: var(--bg); border-top: 1px solid var(--line); }
+  .hint { padding-bottom: var(--s4); }
+}
+@media (max-width: 600px) {
+  .stage { height: 300px; }
+  .plan2d { padding: var(--s2); }
+  .label { padding: 2px 5px 3px; }
+  .label .name { font-size: 11px; }
+  .label .sub { display: none; }
+  .legend3d { left: var(--s3); top: var(--s2); gap: var(--s3); font-size: 11.5px; }
+  .step-title { font-size: 26px; }
+}

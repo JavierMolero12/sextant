@@ -26,7 +26,7 @@ El PR lo abre el backend al pulsar el botón, nunca el modelo, igual que en onca
 - **Plataforma:** Windows 10 y PowerShell. Los comandos de Python usan `.venv\Scripts\python`, sin activar el entorno.
 - **Idiomas:** página, respuestas del agente y README en **español**. Código y comentarios en **inglés**.
 - **Modelo:** por defecto `claude-sonnet-5-5`, configurable con `SEXTANT_MODEL`. Límite de pasos por escaneo: `SEXTANT_MAX_STEPS`, por defecto `20`.
-- **AWS:** región por defecto `eu-south-2`, configurable con `SEXTANT_AWS_REGION`. Si en la tarea 0 algún servicio no está en el plan gratuito de esa región, se usa `eu-west-1` en todo el plan.
+- **AWS:** región por defecto `eu-north-1` (en la tarea 0 sustituyó a `eu-south-2`: la cuenta del plan gratuito tiene la consola fijada en `eu-north-1`), configurable con `SEXTANT_AWS_REGION`. Si en la tarea 0 algún servicio no está en el plan gratuito de esa región, se usa `eu-west-1` en todo el plan.
 - **Repositorios:** `JavierMolero12/sextant` y `JavierMolero12/sextant-infra`, rama `main`.
 - **Lista blanca:** las únicas rutas de `sextant-infra` en las que se pueden proponer cambios son `envs/demo/` y `guardrails/`.
 - **Seguridad del agente:**
@@ -73,7 +73,7 @@ El PR lo abre el backend al pulsar el botón, nunca el modelo, igual que en onca
 
 - [ ] **Paso 1: cuenta de AWS.** Crearla y activar MFA en el usuario raíz. Crear una identidad de administrador para el día a día (usuario de IAM con MFA o IAM Identity Center) y configurar en `~\.aws\` el perfil **`sextant-admin`**. No se usa nunca el usuario raíz para trabajar.
 - [ ] **Paso 2: alarma de presupuesto.** En *Billing → Budgets*, crear un presupuesto de coste de **1 USD** al mes, con aviso por email al 80 % y al 100 %. Se crea a mano el primer día para tener protección desde ya; por eso el bootstrap de la tarea 2 no lo incluye (decisión del plan).
-- [ ] **Paso 3: plan gratuito.** Comprobar que S3, EC2 (grupos de seguridad), IAM, STS y CloudTrail (historial de eventos) están disponibles en `eu-south-2`. Si alguno falla, apuntar `eu-west-1` como región del proyecto. Apuntar la fecha en que acaba el plan gratuito, para el README.
+- [ ] **Paso 3: plan gratuito.** Comprobar que S3, EC2 (grupos de seguridad), IAM, STS y CloudTrail (historial de eventos) están disponibles en `eu-north-1`. Si alguno falla, apuntar `eu-west-1` como región del proyecto. Apuntar la fecha en que acaba el plan gratuito, para el README.
 - [ ] **Paso 4: instalar las herramientas.**
   ```powershell
   winget install Hashicorp.Terraform
@@ -107,7 +107,7 @@ El PR lo abre el backend al pulsar el botón, nunca el modelo, igual que en onca
     - `model: str = "claude-sonnet-5-5"`, `max_steps: int = 20`
     - `infra_repo: str = "JavierMolero12/sextant-infra"`, `infra_branch: str = "main"`
     - `infra_dir: Path | None = None` (la copia local de `sextant-infra`, donde se ejecuta Terraform)
-    - `aws_profile: str = "sextant-readonly"`, `admin_profile: str = "sextant-admin"`, `aws_region: str = "eu-south-2"`
+    - `aws_profile: str = "sextant-readonly"`, `admin_profile: str = "sextant-admin"`, `aws_region: str = "eu-north-1"`
     - `lookback_hours: int = 24`
   - `load_settings(env: Mapping[str, str] | None = None) -> Settings`. Lee: `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `SEXTANT_MODEL`, `SEXTANT_MAX_STEPS`, `INFRA_REPO`, `INFRA_BRANCH`, `INFRA_DIR`, `SEXTANT_AWS_PROFILE`, `SEXTANT_ADMIN_PROFILE`, `SEXTANT_AWS_REGION`, `SEXTANT_LOOKBACK_HOURS`.
   - Constantes: `WRITABLE_PREFIXES = ("envs/demo/", "guardrails/")` y `DEMO_DIR = "envs/demo"`.
@@ -118,7 +118,7 @@ El PR lo abre el backend al pulsar el botón, nunca el modelo, igual que en onca
   - Mismo bloque de pytest y ruff que oncall-agent. Paquete de datos: `"sextant.web" = ["static/*"]`.
   - El `.gitignore` incluye `.env`, `.venv/`, `.superpowers/`, `__pycache__/`, `.pytest_cache/` y `.ruff_cache/`.
 - [ ] **Paso 2: escribir los tests.**
-  - `test_defaults`: `load_settings({})` da `model == "claude-sonnet-5-5"`, `max_steps == 20`, `aws_profile == "sextant-readonly"`, `aws_region == "eu-south-2"` e `infra_dir is None`.
+  - `test_defaults`: `load_settings({})` da `model == "claude-sonnet-5-5"`, `max_steps == 20`, `aws_profile == "sextant-readonly"`, `aws_region == "eu-north-1"` e `infra_dir is None`.
   - `test_overrides`: con `INFRA_DIR="C:/x"` y `SEXTANT_MAX_STEPS="5"`, se obtiene `infra_dir == Path("C:/x")` y `max_steps == 5`.
   - `test_blank_secret_is_missing`: `ANTHROPIC_API_KEY="  "` da `None`.
 - [ ] **Paso 3: comprobar que fallan.** `.venv\Scripts\python -m pytest tests/test_config.py -v` → FAIL (no existe `sextant.config`).
@@ -158,7 +158,7 @@ El PR lo abre el backend al pulsar el botón, nunca el modelo, igual que en onca
 - [ ] **Paso 1: escribir** los tres `.tf` y explicarlos bloque a bloque: qué es una política de confianza, qué es el `sub` de OIDC y por qué el rol de solo lectura no puede ni bloquear el state.
 - [ ] **Paso 2: comprobar la sintaxis.** `terraform -chdir=bootstrap init` y `terraform -chdir=bootstrap validate` → `Success!`.
 - [ ] **Paso 3: Javier revisa el `plan` y aplica.** Con su OK, `terraform -chdir=bootstrap apply` con `AWS_PROFILE=sextant-admin`. Apuntar las salidas.
-- [ ] **Paso 4: perfil local.** Javier añade en `~\.aws\config` el perfil `[profile sextant-readonly]` con `role_arn = <readonly_role_arn>`, `source_profile = sextant-admin` y `region = eu-south-2`.
+- [ ] **Paso 4: perfil local.** Javier añade en `~\.aws\config` el perfil `[profile sextant-readonly]` con `role_arn = <readonly_role_arn>`, `source_profile = sextant-admin` y `region = eu-north-1`.
 - [ ] **Paso 5: test positivo.** `aws sts get-caller-identity --profile sextant-readonly` → ARN `assumed-role/sextant-readonly/…`.
 - [ ] **Paso 6: test negativo.** `aws ec2 create-security-group --group-name prueba --description prueba --profile sextant-readonly` → `UnauthorizedOperation`. **Es la prueba de que el agente no puede escribir.**
 - [ ] **Paso 7: commit** (sin el state): `git commit -m "feat: bootstrap state bucket, roles and GitHub OIDC"`
@@ -176,7 +176,7 @@ El PR lo abre el backend al pulsar el botón, nunca el modelo, igual que en onca
   - la etiqueta Git `demo-baseline`.
 
 **Valores fijados (diseño 7.6 bis):**
-- **Backend:** S3 con `bucket = <state_bucket>`, `key = "demo/terraform.tfstate"`, `region = "eu-south-2"` y `use_lockfile = true`.
+- **Backend:** S3 con `bucket = <state_bucket>`, `key = "demo/terraform.tfstate"`, `region = "eu-north-1"` y `use_lockfile = true`.
 - **`aws_security_group.web`:** en la VPC por defecto (`data "aws_vpc" "default"`), con `name = "web"`, `description = "sextant demo: no instances attached"`, **`ingress = []` y `egress = []` declarados de forma explícita**, y `tags = { project = "sextant-demo" }`.
 - **`aws_s3_bucket.datos`:** con `bucket = "sextant-demo-datos-<account_id>"`, `force_destroy = true` y `tags = { owner = "equipo-a", project = "sextant-demo" }`.
 - **`aws_s3_bucket_versioning.datos`:** `status = "Suspended"`.
@@ -339,7 +339,7 @@ El PR lo abre el backend al pulsar el botón, nunca el modelo, igual que en onca
   - con eventos: `"<n> cambios; el último: <event_name> por <user> (<source>) a las <HH:MM>"`;
   - sin eventos: `"Sin cambios registrados en las últimas <hours> h. CloudTrail tarda unos 5 minutos en mostrar un cambio reciente."`.
 
-- [ ] **Paso 1: escribir los tests** con `botocore.stub.Stubber` sobre un cliente real de `cloudtrail` (región `eu-south-2` y credenciales falsas):
+- [ ] **Paso 1: escribir los tests** con `botocore.stub.Stubber` sobre un cliente real de `cloudtrail` (región `eu-north-1` y credenciales falsas):
   - `test_events_are_parsed_newest_first`: dos eventos, el último es `AuthorizeSecurityGroupIngress` de `demo-user` desde consola. Se comprueban `source == "consola"`, el orden y que el summary contiene "demo-user".
   - `test_read_only_events_are_dropped`.
   - `test_paginates_with_next_token`.

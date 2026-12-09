@@ -132,7 +132,7 @@ El mensaje de la demo: **revierte lo peligroso, conserva lo legítimo, no grita 
   - `sextant`: el agente, la web, la bancada y los scripts;
   - `sextant-infra`: el Terraform vigilado y su CI.
 - **El modelo** es configurable. Por defecto, `claude-sonnet-5-5`, el mismo que oncall-agent. La bancada puede compararlo con `claude-opus-5-5`.
-- **Región:** `eu-south-2` (España), con `eu-west-1` como alternativa si algún servicio no está disponible allí en el plan gratuito.
+- **Región:** `eu-north-1` (Estocolmo). El diseño partía de `eu-south-2` (España), pero la cuenta del plan gratuito tiene la consola fijada en `eu-north-1` y el inicio de sesión en `eu-south-2` falla (decisión de la tarea 0).
 
 ### 7.3 Arquitectura
 
@@ -273,6 +273,19 @@ El modo grabado de la bancada no sustituye a los tests: mide la calidad del agen
    - Los scripts de romper y restaurar de los casos 2 y 3.
    - La bancada en vivo y en modo grabado, con comparación de modelos.
    - Javier escribe `search_incidents`.
+   - *Idea (2026-12-03, tras el ensayo 2), sin compromiso:* **autofusión por política fija y aviso a una persona en lo demás.** El modelo sigue sin fusionar nunca (sección 4). Lo decide un comprobador determinista del backend, y solo fusiona si se cumple todo esto:
+     - el PR lo abrió sextant;
+     - solo toca ficheros de la lista blanca, como `guardrails/`;
+     - la CI está en verde con «Protecciones: OK»;
+     - el plan es «No changes».
+     
+     Lo demás manda un aviso (Slack, Teams o correo) con el resumen, el riesgo, el plan y el enlace, y fusiona una persona. Los motivos:
+     - Fusionar en `main` dispara el `apply`, así que quien fusiona cambia AWS.
+     - El agente lee texto que no controlamos, y eso abre la puerta a la inyección de instrucciones.
+     - Revertir un arreglo manual legítimo puede tumbar el servicio.
+     - Para fusionar, el token necesitaría escribir en `main`.
+     
+     El PR del caso 1 no se autofusionaría: su `apply` quita la regla de AWS.
 3. **Fase 3: pulido para la candidatura.**
    - README con capturas y los resultados de la bancada.
    - Guion de la demo con ensayos cronometrados, como en oncall-agent.

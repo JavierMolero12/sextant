@@ -1,0 +1,641 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.17.2",
+  "variables": {
+    "aws_region": {
+      "value": "eu-north-1"
+    }
+  },
+  "planned_values": {
+    "outputs": {
+      "datos_bucket": {
+        "sensitive": false,
+        "type": "string",
+        "value": "sextant-demo-datos-123456789012"
+      },
+      "web_security_group_id": {
+        "sensitive": false,
+        "type": "string",
+        "value": "sg-0abc123def4567890"
+      }
+    },
+    "root_module": {}
+  },
+  "resource_drift": [
+    {
+      "address": "aws_security_group.web",
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "web",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "arn": "arn:aws:ec2:eu-north-1:123456789012:security-group/sg-0abc123def4567890",
+          "description": "sextant demo: no instances attached",
+          "egress": [],
+          "id": "sg-0abc123def4567890",
+          "ingress": [],
+          "name": "web",
+          "name_prefix": "",
+          "owner_id": "123456789012",
+          "region": "eu-north-1",
+          "revoke_rules_on_delete": false,
+          "tags": {
+            "project": "sextant-demo"
+          },
+          "tags_all": {
+            "project": "sextant-demo"
+          },
+          "timeouts": null,
+          "vpc_id": "vpc-030edb572a606e4a7"
+        },
+        "after": {
+          "arn": "arn:aws:ec2:eu-north-1:123456789012:security-group/sg-0abc123def4567890",
+          "description": "sextant demo: no instances attached",
+          "egress": [],
+          "id": "sg-0abc123def4567890",
+          "ingress": [
+            {
+              "cidr_blocks": [
+                "0.0.0.0/0"
+              ],
+              "description": "sextant demo: SSH abierto",
+              "from_port": 22,
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "protocol": "tcp",
+              "security_groups": [],
+              "self": false,
+              "to_port": 22
+            }
+          ],
+          "name": "web",
+          "name_prefix": "",
+          "owner_id": "123456789012",
+          "region": "eu-north-1",
+          "revoke_rules_on_delete": false,
+          "tags": {
+            "project": "sextant-demo"
+          },
+          "tags_all": {
+            "project": "sextant-demo"
+          },
+          "timeouts": null,
+          "vpc_id": "vpc-030edb572a606e4a7"
+        },
+        "after_unknown": {},
+        "before_sensitive": {
+          "egress": [],
+          "ingress": [],
+          "tags": {},
+          "tags_all": {}
+        },
+        "after_sensitive": {
+          "egress": [],
+          "ingress": [
+            {
+              "cidr_blocks": [
+                false
+              ],
+              "ipv6_cidr_blocks": [],
+              "prefix_list_ids": [],
+              "security_groups": []
+            }
+          ],
+          "tags": {},
+          "tags_all": {}
+        }
+      }
+    }
+  ],
+  "output_changes": {
+    "datos_bucket": {
+      "actions": [
+        "no-op"
+      ],
+      "before": "sextant-demo-datos-123456789012",
+      "after": "sextant-demo-datos-123456789012",
+      "after_unknown": false,
+      "before_sensitive": false,
+      "after_sensitive": false
+    },
+    "web_security_group_id": {
+      "actions": [
+        "no-op"
+      ],
+      "before": "sg-0abc123def4567890",
+      "after": "sg-0abc123def4567890",
+      "after_unknown": false,
+      "before_sensitive": false,
+      "after_sensitive": false
+    }
+  },
+  "prior_state": {
+    "format_version": "1.0",
+    "terraform_version": "1.17.2",
+    "values": {
+      "outputs": {
+        "datos_bucket": {
+          "sensitive": false,
+          "value": "sextant-demo-datos-123456789012",
+          "type": "string"
+        },
+        "web_security_group_id": {
+          "sensitive": false,
+          "value": "sg-0abc123def4567890",
+          "type": "string"
+        }
+      },
+      "root_module": {
+        "resources": [
+          {
+            "address": "data.aws_caller_identity.current",
+            "mode": "data",
+            "type": "aws_caller_identity",
+            "name": "current",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "schema_version": 0,
+            "values": {
+              "account_id": "123456789012",
+              "arn": "arn:aws:sts::123456789012:assumed-role/sextant-readonly/aws-go-sdk-1796072547767904600",
+              "id": "123456789012",
+              "user_id": "AROAVHNY42SRVCGJWBSXT:aws-go-sdk-1796072547767904600"
+            },
+            "sensitive_values": {}
+          },
+          {
+            "address": "data.aws_vpc.default",
+            "mode": "data",
+            "type": "aws_vpc",
+            "name": "default",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "schema_version": 0,
+            "values": {
+              "arn": "arn:aws:ec2:eu-north-1:123456789012:vpc/vpc-030edb572a606e4a7",
+              "cidr_block": "172.31.0.0/16",
+              "cidr_block_associations": [
+                {
+                  "association_id": "vpc-cidr-assoc-09174b5388c88fc11",
+                  "cidr_block": "172.31.0.0/16",
+                  "state": "associated"
+                }
+              ],
+              "default": true,
+              "dhcp_options_id": "dopt-06f646420145cb789",
+              "enable_dns_hostnames": true,
+              "enable_dns_support": true,
+              "enable_network_address_usage_metrics": false,
+              "filter": null,
+              "id": "vpc-030edb572a606e4a7",
+              "instance_tenancy": "default",
+              "ipv6_association_id": "",
+              "ipv6_cidr_block": "",
+              "ipv6_cidr_block_associations": [],
+              "main_route_table_id": "rtb-0a7b694dc7fa3b1dd",
+              "network_firewall_association": [],
+              "owner_id": "123456789012",
+              "region": "eu-north-1",
+              "state": null,
+              "tags": {},
+              "timeouts": null
+            },
+            "sensitive_values": {
+              "cidr_block_associations": [
+                {}
+              ],
+              "ipv6_cidr_block_associations": [],
+              "network_firewall_association": [],
+              "tags": {}
+            }
+          },
+          {
+            "address": "aws_s3_bucket.datos",
+            "mode": "managed",
+            "type": "aws_s3_bucket",
+            "name": "datos",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "schema_version": 0,
+            "values": {
+              "acceleration_status": "",
+              "acl": null,
+              "arn": "arn:aws:s3:::sextant-demo-datos-123456789012",
+              "bucket": "sextant-demo-datos-123456789012",
+              "bucket_domain_name": "sextant-demo-datos-123456789012.s3.amazonaws.com",
+              "bucket_namespace": "global",
+              "bucket_prefix": "",
+              "bucket_region": "eu-north-1",
+              "bucket_regional_domain_name": "sextant-demo-datos-123456789012.s3.eu-north-1.amazonaws.com",
+              "cors_rule": [],
+              "force_destroy": true,
+              "grant": [
+                {
+                  "id": "8b211c48522b93097f55948bd541317aa0780674c2fa5ce875c0ff62b5f67a7e",
+                  "permissions": [
+                    "FULL_CONTROL"
+                  ],
+                  "type": "CanonicalUser",
+                  "uri": ""
+                }
+              ],
+              "hosted_zone_id": "Z3BAZG2TWCNX0D",
+              "id": "sextant-demo-datos-123456789012",
+              "lifecycle_rule": [],
+              "logging": [],
+              "object_lock_configuration": [],
+              "object_lock_enabled": false,
+              "policy": "",
+              "region": "eu-north-1",
+              "replication_configuration": [],
+              "request_payer": "BucketOwner",
+              "server_side_encryption_configuration": [
+                {
+                  "rule": [
+                    {
+                      "apply_server_side_encryption_by_default": [
+                        {
+                          "kms_master_key_id": "",
+                          "sse_algorithm": "AES256"
+                        }
+                      ],
+                      "bucket_key_enabled": false
+                    }
+                  ]
+                }
+              ],
+              "tags": {
+                "owner": "equipo-a",
+                "project": "sextant-demo"
+              },
+              "tags_all": {
+                "owner": "equipo-a",
+                "project": "sextant-demo"
+              },
+              "timeouts": null,
+              "versioning": [
+                {
+                  "enabled": false,
+                  "mfa_delete": false
+                }
+              ],
+              "website": [],
+              "website_domain": null,
+              "website_endpoint": null
+            },
+            "sensitive_values": {
+              "cors_rule": [],
+              "grant": [
+                {
+                  "permissions": [
+                    false
+                  ]
+                }
+              ],
+              "lifecycle_rule": [],
+              "logging": [],
+              "object_lock_configuration": [],
+              "replication_configuration": [],
+              "server_side_encryption_configuration": [
+                {
+                  "rule": [
+                    {
+                      "apply_server_side_encryption_by_default": [
+                        {}
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "tags": {},
+              "tags_all": {},
+              "versioning": [
+                {}
+              ],
+              "website": []
+            },
+            "depends_on": [
+              "data.aws_caller_identity.current"
+            ],
+            "identity_schema_version": 0,
+            "identity": {
+              "account_id": "123456789012",
+              "bucket": "sextant-demo-datos-123456789012",
+              "region": "eu-north-1"
+            }
+          },
+          {
+            "address": "aws_s3_bucket_public_access_block.datos",
+            "mode": "managed",
+            "type": "aws_s3_bucket_public_access_block",
+            "name": "datos",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "schema_version": 0,
+            "values": {
+              "block_public_acls": true,
+              "block_public_policy": true,
+              "bucket": "sextant-demo-datos-123456789012",
+              "id": "sextant-demo-datos-123456789012",
+              "ignore_public_acls": true,
+              "region": "eu-north-1",
+              "restrict_public_buckets": true,
+              "skip_destroy": null
+            },
+            "sensitive_values": {},
+            "depends_on": [
+              "aws_s3_bucket.datos",
+              "data.aws_caller_identity.current"
+            ],
+            "identity_schema_version": 0,
+            "identity": {
+              "account_id": "123456789012",
+              "bucket": "sextant-demo-datos-123456789012",
+              "region": "eu-north-1"
+            }
+          },
+          {
+            "address": "aws_s3_bucket_versioning.datos",
+            "mode": "managed",
+            "type": "aws_s3_bucket_versioning",
+            "name": "datos",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "schema_version": 0,
+            "values": {
+              "bucket": "sextant-demo-datos-123456789012",
+              "expected_bucket_owner": "",
+              "id": "sextant-demo-datos-123456789012",
+              "mfa": null,
+              "region": "eu-north-1",
+              "versioning_configuration": [
+                {
+                  "mfa_delete": "Disabled",
+                  "status": "Suspended"
+                }
+              ]
+            },
+            "sensitive_values": {
+              "versioning_configuration": [
+                {}
+              ]
+            },
+            "depends_on": [
+              "aws_s3_bucket.datos",
+              "data.aws_caller_identity.current"
+            ],
+            "identity_schema_version": 1,
+            "identity": {
+              "account_id": "123456789012",
+              "bucket": "sextant-demo-datos-123456789012",
+              "region": "eu-north-1"
+            }
+          },
+          {
+            "address": "aws_security_group.web",
+            "mode": "managed",
+            "type": "aws_security_group",
+            "name": "web",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "schema_version": 1,
+            "values": {
+              "arn": "arn:aws:ec2:eu-north-1:123456789012:security-group/sg-0abc123def4567890",
+              "description": "sextant demo: no instances attached",
+              "egress": [],
+              "id": "sg-0abc123def4567890",
+              "ingress": [
+                {
+                  "cidr_blocks": [
+                    "0.0.0.0/0"
+                  ],
+                  "description": "sextant demo: SSH abierto",
+                  "from_port": 22,
+                  "ipv6_cidr_blocks": [],
+                  "prefix_list_ids": [],
+                  "protocol": "tcp",
+                  "security_groups": [],
+                  "self": false,
+                  "to_port": 22
+                }
+              ],
+              "name": "web",
+              "name_prefix": "",
+              "owner_id": "123456789012",
+              "region": "eu-north-1",
+              "revoke_rules_on_delete": false,
+              "tags": {
+                "project": "sextant-demo"
+              },
+              "tags_all": {
+                "project": "sextant-demo"
+              },
+              "timeouts": null,
+              "vpc_id": "vpc-030edb572a606e4a7"
+            },
+            "sensitive_values": {
+              "egress": [],
+              "ingress": [
+                {
+                  "cidr_blocks": [
+                    false
+                  ],
+                  "ipv6_cidr_blocks": [],
+                  "prefix_list_ids": [],
+                  "security_groups": []
+                }
+              ],
+              "tags": {},
+              "tags_all": {}
+            },
+            "depends_on": [
+              "data.aws_vpc.default"
+            ],
+            "identity_schema_version": 0,
+            "identity": {
+              "account_id": "123456789012",
+              "id": "sg-0abc123def4567890",
+              "region": "eu-north-1"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "configuration": {
+    "provider_config": {
+      "aws": {
+        "name": "aws",
+        "full_name": "registry.terraform.io/hashicorp/aws",
+        "version_constraint": "~> 6.0",
+        "expressions": {
+          "region": {
+            "references": [
+              "var.aws_region"
+            ]
+          }
+        }
+      }
+    },
+    "root_module": {
+      "outputs": {
+        "datos_bucket": {
+          "expression": {
+            "references": [
+              "aws_s3_bucket.datos.bucket",
+              "aws_s3_bucket.datos"
+            ]
+          }
+        },
+        "web_security_group_id": {
+          "expression": {
+            "references": [
+              "aws_security_group.web.id",
+              "aws_security_group.web"
+            ]
+          }
+        }
+      },
+      "resources": [
+        {
+          "address": "aws_s3_bucket.datos",
+          "mode": "managed",
+          "type": "aws_s3_bucket",
+          "name": "datos",
+          "provider_config_key": "aws",
+          "expressions": {
+            "bucket": {
+              "references": [
+                "data.aws_caller_identity.current.account_id",
+                "data.aws_caller_identity.current"
+              ]
+            },
+            "force_destroy": {
+              "constant_value": true
+            },
+            "tags": {
+              "constant_value": {
+                "owner": "equipo-a",
+                "project": "sextant-demo"
+              }
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_s3_bucket_public_access_block.datos",
+          "mode": "managed",
+          "type": "aws_s3_bucket_public_access_block",
+          "name": "datos",
+          "provider_config_key": "aws",
+          "expressions": {
+            "block_public_acls": {
+              "constant_value": true
+            },
+            "block_public_policy": {
+              "constant_value": true
+            },
+            "bucket": {
+              "references": [
+                "aws_s3_bucket.datos.id",
+                "aws_s3_bucket.datos"
+              ]
+            },
+            "ignore_public_acls": {
+              "constant_value": true
+            },
+            "restrict_public_buckets": {
+              "constant_value": true
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_s3_bucket_versioning.datos",
+          "mode": "managed",
+          "type": "aws_s3_bucket_versioning",
+          "name": "datos",
+          "provider_config_key": "aws",
+          "expressions": {
+            "bucket": {
+              "references": [
+                "aws_s3_bucket.datos.id",
+                "aws_s3_bucket.datos"
+              ]
+            },
+            "versioning_configuration": [
+              {
+                "status": {
+                  "constant_value": "Suspended"
+                }
+              }
+            ]
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_security_group.web",
+          "mode": "managed",
+          "type": "aws_security_group",
+          "name": "web",
+          "provider_config_key": "aws",
+          "expressions": {
+            "description": {
+              "constant_value": "sextant demo: no instances attached"
+            },
+            "egress": {
+              "constant_value": []
+            },
+            "ingress": {
+              "constant_value": []
+            },
+            "name": {
+              "constant_value": "web"
+            },
+            "tags": {
+              "constant_value": {
+                "project": "sextant-demo"
+              }
+            },
+            "vpc_id": {
+              "references": [
+                "data.aws_vpc.default.id",
+                "data.aws_vpc.default"
+              ]
+            }
+          },
+          "schema_version": 1
+        },
+        {
+          "address": "data.aws_caller_identity.current",
+          "mode": "data",
+          "type": "aws_caller_identity",
+          "name": "current",
+          "provider_config_key": "aws",
+          "schema_version": 0
+        },
+        {
+          "address": "data.aws_vpc.default",
+          "mode": "data",
+          "type": "aws_vpc",
+          "name": "default",
+          "provider_config_key": "aws",
+          "expressions": {
+            "default": {
+              "constant_value": true
+            }
+          },
+          "schema_version": 0
+        }
+      ],
+      "variables": {
+        "aws_region": {
+          "default": "eu-north-1",
+          "description": "Region of the demo environment."
+        }
+      }
+    }
+  },
+  "timestamp": "2026-11-30T21:02:27Z",
+  "applyable": true,
+  "complete": true,
+  "errored": false
+}
