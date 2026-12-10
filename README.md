@@ -27,6 +27,8 @@ Detectar la diferencia es fácil (`terraform plan -refresh-only`). Lo difícil e
 
 ## La demo en imágenes
 
+> Las capturas 2 y 4 son del [modo demo](#probarlo-sin-cuenta-modo-demo), que reproduce un escaneo grabado con datos de ejemplo (cuenta `…9012`); el recorrido real se grabó en el tercer ensayo. La 3 (la CI en GitHub) y la 5 (un escaneo real) son de la cuenta de verdad.
+
 **1. Alguien abre el SSH a todo Internet** con la CLI, fuera de Terraform (`python scripts/demo.py break ssh`).
 
 **2. El agente investiga.** Compara AWS con el código, busca el cambio en CloudTrail, mira a qué está conectado el grupo de seguridad y revisa el historial de Git. Cada conclusión cita la herramienta y el dato que la sostienen.
@@ -45,6 +47,10 @@ Detectar la diferencia es fácil (`terraform plan -refresh-only`). Lo difícil e
 
 ![Escaneo final sin diferencias](docs/img/sin-drift.png)
 
+**Y para explicarlo:** la página «Cómo funciona» (`/como-funciona`) cuenta los seis pasos con una escena 3D, y tiene una versión en 2D para navegadores sin WebGL.
+
+![Paso 1 de «Cómo funciona»: alguien abre el puerto 22 a mano](docs/img/como-funciona.png)
+
 ## Resultados de los ensayos
 
 Tres ensayos completos el 3 de diciembre de 2026 contra una cuenta real (`eu-north-1`). El registro detallado está en [docs/demo-fase-1.md](docs/demo-fase-1.md).
@@ -58,7 +64,7 @@ Tres ensayos completos el 3 de diciembre de 2026 contra una cuenta real (`eu-nor
 | Fusión → resuelto | < 1 min | < 1 min | resuelto (sin cronometrar) |
 | Escaneo final | AWS coincide | AWS coincide | AWS coincide |
 
-El coste por escaneo está pendiente de medir.
+**Coste:** la página calcula el de cada escaneo con los tokens de cada respuesta del modelo. Un escaneo real sin diferencias (10 de diciembre de 2026, `claude-sonnet-5-5`) costó **0,012 US$**: 2 llamadas al modelo, 8.281 tokens y 17,7 s. El de un escaneo con drift (unos 8 pasos) aún no está medido con la cuenta real.
 
 ## ¿Cómo funciona?
 
@@ -140,7 +146,7 @@ Todo lo de IAM está como código en `sextant-infra/bootstrap/`.
 **Limitaciones conocidas (fase 1):**
 - El token de GitHub del backend actúa como su dueño. En producción sería una GitHub App.
 - El ruleset no exige revisión, porque una sola persona no puede aprobarse a sí misma.
-- El «quién» de CloudTrail, si el cambio se hizo con una sesión de `aws login`, es el id de esa sesión, no un nombre.
+- El «quién» de CloudTrail, si el cambio se hizo con una sesión de `aws login`, es el rol y el id de esa sesión (`AccountFullAccessRole · sesión 04581448…74ff`), no el nombre de una persona.
 - Un escaneo nuevo sustituye al anterior: el botón de una pestaña antigua deja de servir.
 
 ## Guía rápida
@@ -208,6 +214,17 @@ aws login --profile sextant-admin
 
 El guion completo está en [docs/demo-fase-1.md](docs/demo-fase-1.md).
 
+### Probarlo sin cuenta (modo demo)
+
+Reproduce un escaneo grabado con el bucle del agente real, sin llamar a AWS, GitHub ni la API de Claude, y sin `.env`. El PR y su seguimiento son simulados, y la página lo avisa con una franja «Demo».
+
+```powershell
+$env:SEXTANT_DEMO = "1"
+.venv\Scripts\python -m sextant.web
+```
+
+Con el servidor normal, `http://127.0.0.1:8765/?demo=1` hace lo mismo solo en esa página.
+
 ## Tests
 
 ```powershell
@@ -243,7 +260,9 @@ Ningún test necesita AWS, GitHub ni la API de Claude:
 | `src/sextant/findings.py` | Las conclusiones y la comprobación de que sus pruebas son reales |
 | `src/sextant/rules.py` | Las reglas deterministas de riesgo |
 | `src/sextant/followup.py` | El seguimiento del PR hasta «resuelto» |
-| `src/sextant/web/` | El backend FastAPI y la página |
+| `src/sextant/costs.py`, `display.py` | El coste de cada escaneo y cómo se enseñan cuentas, identidades y plurales |
+| `src/sextant/demo/` | El modo demo: el escaneo grabado y sus dobles |
+| `src/sextant/web/` | El backend FastAPI, el informe y «Cómo funciona» (Three.js copiado en `static/vendor/`) |
 | `scripts/demo.py` | Romper y restaurar el caso de la demo |
 | `tests/` | Los tests y sus dobles |
 | `docs/` | El diseño, el plan, el guion de la demo y las capturas |
@@ -259,4 +278,5 @@ Ningún test necesita AWS, GitHub ni la API de Claude:
 - [Diseño](docs/superpowers/specs/2026-11-30-sextant-design.md): el porqué de cada decisión.
 - [Plan de la fase 1](docs/superpowers/plans/2026-11-30-sextant-fase-1.md).
 - [Guion y registro de la demo](docs/demo-fase-1.md).
+- [Auditoría y rediseño de la interfaz](docs/auditoria-interfaz.md).
 - [sextant-infra](https://github.com/JavierMolero12/sextant-infra): la infraestructura de demo y su CI.

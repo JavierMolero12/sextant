@@ -23,7 +23,7 @@
 
 **Pasos que dio el agente (7):** comprobar drift → CloudTrail → a qué está conectado → historial de Git (×2) → registrar conclusión → proponer arreglo.
 
-**Coste aproximado del escaneo:** pendiente de medir.
+**Coste aproximado del escaneo:** no se midió en este ensayo. Desde el rediseño, la página calcula el coste de cada escaneo: uno real sin diferencias, el 10 de diciembre de 2026, costó 0,012 US$ (2 llamadas al modelo, 8.281 tokens). El de un escaneo con drift sigue sin medir con la cuenta real.
 
 **Lo que salió mal o se puede mejorar:**
 - El «quién» de CloudTrail es el id de la sesión de `aws login` (un UUID), no un nombre: así registra AWS los inicios de sesión de consola.
